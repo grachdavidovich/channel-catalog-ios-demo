@@ -1,0 +1,548 @@
+import Foundation
+import UIKit
+
+final class CatalogAction: UIButton {
+    var action: (() -> Void)?
+
+    init(_ title: String, color: UIColor, action: (() -> Void)? = nil) {
+        self.action = action
+        super.init(frame: .zero)
+        self.setTitle(title, for: .normal)
+        self.setTitleColor(color, for: .normal)
+        self.setTitleColor(color.withAlphaComponent(0.35), for: .disabled)
+        self.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        self.titleLabel?.adjustsFontSizeToFitWidth = true
+        self.titleLabel?.minimumScaleFactor = 0.73
+        self.addTarget(self, action: #selector(self.tapped), for: .touchUpInside)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+    @objc private func tapped() { self.action?() }
+}
+
+class CatalogPage: UIViewController {
+    let session: CatalogAdminSession
+    let content: UIScrollView
+    let primary = CatalogAction("", color: .white)
+    let hint = UILabel()
+    var tone: UIColor { self.session.theme.list.itemAccentColor }
+    var ink: UIColor { self.session.theme.list.itemPrimaryTextColor }
+    var secondary: UIColor { self.session.theme.list.itemSecondaryTextColor }
+    var paper: UIColor { self.session.theme.list.itemBlocksBackgroundColor }
+    var ru: Bool { self.session.ru }
+
+    init(_ session: CatalogAdminSession, title: String, content: UIScrollView) {
+        self.session = session
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+        self.title = title
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func t(_ ru: String, _ en: String) -> String { self.session.t(ru, en) }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if self.navigationController?.viewControllers.first === self {
+            self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(self.closeEditor))
+        }
+        let title = UIStackView()
+        title.axis = .vertical
+        for (i, string) in [self.title ?? "", self.session.title].enumerated() {
+            let label = UILabel()
+            label.font = .systemFont(ofSize: i == 0 ? 17 : 12, weight: i == 0 ? .semibold : .regular)
+            label.text = string
+            label.textColor = i == 0 ? self.ink : self.secondary
+            label.textAlignment = .center
+            title.addArrangedSubview(label)
+        }
+        self.navigationItem.titleView = title
+        self.view.backgroundColor = self.session.theme.list.itemModalBlocksBackgroundColor
+        self.hint.font = .systemFont(ofSize: 13)
+        self.hint.textColor = self.secondary
+        self.hint.numberOfLines = 0
+        self.hint.textAlignment = .center
+        self.primary.layer.cornerRadius = 25.0
+        self.primary.backgroundColor = self.tone
+        self.primary.titleLabel?.font = .systemFont(ofSize: 17.0, weight: .semibold)
+        self.content.backgroundColor = .clear
+        self.content.keyboardDismissMode = .interactive
+        self.content.contentInsetAdjustmentBehavior = .never
+        let safe = self.view.safeAreaLayoutGuide
+        for v in [self.content, self.primary, self.hint] as [UIView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            self.view.addSubview(v)
+        }
+        self.hint.setContentCompressionResistancePriority(.required, for: .vertical)
+        NSLayoutConstraint.activate([
+            self.content.topAnchor.constraint(equalTo: safe.topAnchor),
+            self.content.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            self.content.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            self.content.bottomAnchor.constraint(equalTo: self.hint.topAnchor, constant: -5),
+            self.hint.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 18),
+            self.hint.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -18),
+            self.hint.bottomAnchor.constraint(equalTo: self.primary.topAnchor, constant: -10),
+            self.primary.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            self.primary.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
+            self.primary.heightAnchor.constraint(equalToConstant: 50),
+            self.primary.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -9)
+        ])
+        NotificationCenter.default.addObserver(self, selector: #selector(self.keyboard(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.keyboard(_:)),
+            name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
+    @objc private func closeEditor() { self.session.close() }
+
+    @objc private func keyboard(_ event: Notification) {
+        guard self.viewIfLoaded?.window != nil else { return }
+        let frame = event.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect ?? .zero
+        let intersection = self.content.convert(frame, from: nil).intersection(self.content.bounds)
+        self.content.contentInset.bottom = event.name == UIResponder.keyboardWillHideNotification || intersection.isNull ? 0 : intersection.height + 15
+        self.content.scrollIndicatorInsets = self.content.contentInset
+        if let field = self.content.firstCatalogResponder {
+            self.content.scrollRectToVisible(field.convert(field.bounds, to: self.content).insetBy(dx: 0, dy: -10), animated: true)
+        }
+    }
+
+    func eye(_ action: Selector) {
+        if #available(iOS 13.0, *) {
+            self.navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "eye"), style: .plain, target: self, action: action)
+        } else {
+            self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.t("Вид", "View"), style: .plain, target: self, action: action)
+        }
+        self.navigationItem.rightBarButtonItem?.accessibilityLabel = self.t("Предпросмотр", "Preview")
+    }
+
+    func options(_ title: String, from source: UIView, _ choices: [(String, () -> Void)], destructive: (String, () -> Void)? = nil) {
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
+        for (name, action) in choices {
+            alert.addAction(UIAlertAction(title: name, style: .default, handler: { _ in action() }))
+        }
+        if let (name, action) = destructive {
+            alert.addAction(UIAlertAction(title: name, style: .destructive, handler: { _ in action() }))
+        }
+        alert.addAction(UIAlertAction(title: self.t("Отмена", "Cancel"), style: .cancel))
+        alert.popoverPresentationController?.sourceView = source
+        alert.popoverPresentationController?.sourceRect = source.bounds
+        self.present(alert, animated: true)
+    }
+
+    func confirm(_ title: String, _ message: String, _ action: String, destructive: Bool = false, go: @escaping () -> Void) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: self.t("Отмена", "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: action, style: destructive ? .destructive : .default, handler: { _ in go() }))
+        self.present(alert, animated: true)
+    }
+
+    func formLabel(_ text: String, size: CGFloat = 15, bold: Bool = false) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.textColor = self.ink
+        label.text = text
+        label.font = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        return label
+    }
+
+    func saveAndReturn(_ board: CatalogBoard) {
+        self.session.save(board) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+    }
+}
+
+private extension UIView {
+    var firstCatalogResponder: UIView? {
+        if self.isFirstResponder { return self }
+        for child in self.subviews {
+            if let responder = child.firstCatalogResponder { return responder }
+        }
+        return nil
+    }
+}
+
+class CatalogTablePage: CatalogPage, UITableViewDelegate, UITableViewDataSource {
+    let table: UITableView
+
+    init(session: CatalogAdminSession, title: String) {
+        let style: UITableView.Style
+        if #available(iOS 13.0, *) { style = .insetGrouped } else { style = .grouped }
+        let table = UITableView(frame: .zero, style: style)
+        self.table = table
+        super.init(session, title: title, content: table)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.table.delegate = self
+        self.table.dataSource = self
+        self.table.separatorColor = self.session.theme.list.itemPlainSeparatorColor
+        self.table.tintColor = self.tone
+    }
+
+    func cell(_ text: String = "") -> UITableViewCell {
+        let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
+        cell.backgroundColor = self.paper
+        cell.textLabel?.text = text
+        cell.textLabel?.textColor = self.ink
+        cell.textLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        cell.detailTextLabel?.textColor = self.tone
+        cell.tintColor = self.tone
+        return cell
+    }
+
+    func postCell(_ post: CatalogPost) -> UITableViewCell {
+        let cell = self.cell()
+        let child = CatalogPostButton(post: post, source: self.session.source, theme: self.session.theme)
+        child.compact = true
+        child.isUserInteractionEnabled = false
+        child.frame = cell.contentView.bounds.insetBy(dx: 12, dy: 0)
+        child.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cell.contentView.addSubview(child)
+        cell.accessibilityLabel = child.accessibilityLabel
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 0 }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell { self.cell() }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {}
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 84.0 }
+}
+
+final class CatalogStructureController: CatalogTablePage {
+    enum Page { case sections, dashboard, posts(String) }
+    private let page: Page
+    private var groups: [CatalogSection] {
+        switch self.page {
+        case .sections: return self.session.draft.sections
+        case .dashboard: return self.session.draft.blocks
+        case .posts: return []
+        }
+    }
+    private var ids: [Int32] {
+        if case let .posts(id) = self.page { return self.session.draft.group(id)?.ids ?? [] }
+        return []
+    }
+    private var addingBlock: Bool {
+        if case .dashboard = self.page { return true }
+        return false
+    }
+    private let tools = UIStackView()
+    private var compose: CatalogAction?
+
+    init(session: CatalogAdminSession, page: Page) {
+        self.page = page
+        let title: String
+        switch page {
+        case .sections: title = session.t("Каталог канала", "Channel catalog")
+        case .dashboard: title = session.t("Витрина", "Showcase")
+        case let .posts(id): title = session.draft.group(id)?.title(session.ru) ?? session.t("Посты", "Posts")
+        }
+        super.init(session: session, title: title)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.eye(#selector(self.preview))
+        self.table.allowsSelectionDuringEditing = true
+        self.table.setEditing(true, animated: false)
+        self.tools.axis = .vertical
+        self.tools.alignment = .fill
+        self.tools.spacing = 5
+        self.tools.isLayoutMarginsRelativeArrangement = true
+        self.tools.layoutMargins = UIEdgeInsets(top: 15, left: 16, bottom: 0, right: 16)
+        switch self.page {
+        case .sections:
+            let icon = self.formLabel("💬  📂  📸", size: 44)
+            let title = self.formLabel(self.t("Соберите посты по темам", "Organize posts by topic"), size: 21, bold: true)
+            let caption = self.formLabel(self.t("Читатель выбирает между лентой и каталогом. Потяните за ручку, чтобы поменять порядок разделов.", "Readers choose between feed and catalog. Drag the handles to reorder sections."), size: 14)
+            caption.textColor = self.secondary
+            for label in [icon, title, caption] {
+                label.textAlignment = .center
+                self.tools.addArrangedSubview(label)
+            }
+            self.primary.setTitle(self.navigationController?.viewControllers.first === self ? self.t("Создать каталог", "Create catalog") : self.t("Готово", "Done"), for: .normal)
+            self.primary.action = { [weak self] in self?.finishSections() }
+            self.hint.text = self.t("Оригиналы публикаций останутся в ленте.", "Original posts stay in the feed.")
+        case .dashboard:
+            let bar = UIStackView()
+            bar.distribution = .fillEqually
+            bar.layer.cornerRadius = 18
+            bar.backgroundColor = self.paper
+            bar.addArrangedSubview(CatalogAction(self.t("＋ Добавить посты", "＋ Add posts"), color: self.tone) { [weak self] in self?.archive(nil) })
+            let compose = CatalogAction(self.t("✎ Новый пост", "✎ New post"), color: self.tone) { [weak self] in
+                guard let self else { return }
+                self.session.authorize(post: true) { [weak self] in
+                    guard let self else { return }
+                    self.navigationController?.pushViewController(CatalogComposeController(session: self.session), animated: true)
+                }
+            }
+            bar.addArrangedSubview(compose)
+            self.compose = compose
+            self.tools.addArrangedSubview(bar)
+            self.primary.setTitle(self.t("Опубликовать каталог", "Publish catalog"), for: .normal)
+            self.hint.text = self.t("Изменения видны только на этом устройстве. В ленте не появится новый пост.", "Changes stay on this device. Nothing will be posted to the feed.")
+            self.primary.action = { [weak self] in self?.session.publish() }
+        case let .posts(id):
+            self.tools.addArrangedSubview(CatalogAction(self.t("＋ Добавить посты", "＋ Add posts"), color: self.tone) { [weak self] in self?.archive(id) })
+            self.primary.setTitle(self.t("Готово", "Done"), for: .normal)
+            self.primary.action = { [weak self] in self?.navigationController?.popViewController(animated: true) }
+            self.hint.text = self.t("Нажмите на пост для правки. Перетащите для сортировки.", "Tap to edit a card. Drag to reorder.")
+        }
+        self.tools.frame = CGRect(x: 0, y: 0, width: self.view.bounds.width, height: self.isSections ? 163 : 64)
+        self.table.tableHeaderView = self.tools
+    }
+
+    private var isSections: Bool {
+        if case .sections = self.page { return true }
+        return false
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.refresh()
+    }
+
+    func refresh() {
+        guard self.isViewLoaded else { return }
+        self.compose?.isHidden = !self.session.canPost
+        self.table.reloadData()
+    }
+
+    @objc private func preview() { self.session.preview(self.session.draft) }
+
+    private func archive(_ group: String?) {
+        self.navigationController?.pushViewController(CatalogArchiveController(session: self.session, group: group), animated: true)
+    }
+
+    private func finishSections() {
+        guard !self.groups.isEmpty else { self.editGroup(nil); return }
+        if self.navigationController?.viewControllers.first === self {
+            let screen = CatalogStructureController(session: self.session, page: .dashboard)
+            self.navigationController?.setViewControllers([screen], animated: true)
+        } else {
+            self.navigationController?.popViewController(animated: true)
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        if case .posts = self.page { return self.ids.count }
+        return self.groups.count + 1
+    }
+
+    @objc func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle { .none }
+    @objc func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
+
+    @objc func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
+        if case .posts = self.page { return true }
+        return indexPath.row < self.groups.count
+    }
+
+    @objc func tableView(_ tableView: UITableView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath,
+                   toProposedIndexPath proposedDestinationIndexPath: IndexPath) -> IndexPath {
+        if case .posts = self.page { return proposedDestinationIndexPath }
+        return IndexPath(row: max(0, min(self.groups.count - 1, proposedDestinationIndexPath.row)), section: 0)
+    }
+
+    @objc func tableView(_ tableView: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        let a = sourceIndexPath.row, b = destinationIndexPath.row
+        guard a != b else { return }
+        var board = self.session.draft
+        func move<T>(_ items: inout [T]) {
+            guard items.indices.contains(a), items.indices.contains(b) else { return }
+            let item = items.remove(at: a)
+            items.insert(item, at: b)
+        }
+        switch self.page {
+        case .dashboard: move(&board.blocks)
+        case .sections: move(&board.sections)
+        case let .posts(id): board.update(id) { move(&$0.ids) }
+        }
+        self.session.save(board)
+    }
+
+    private func height(_ group: CatalogSection) -> CGFloat {
+        if group.id == "recent" { return 73 }
+        if group.id == "sections" { return 127 }
+        if group.ids.isEmpty { return 85 }
+        return group.id == "hero" ? 231 : 52 + CGFloat(min(group.ids.count, 2)) * 55
+    }
+
+    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        if case .posts = self.page { return 84 }
+        if self.addingBlock && indexPath.row < self.groups.count { return self.height(self.groups[indexPath.row]) }
+        return 56
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
+        if case .posts = self.page {
+            let id = self.ids[path.row]
+            let row = self.session.post(id).map(self.postCell) ?? self.cell(self.t("Пост недоступен", "Unavailable post"))
+            row.showsReorderControl = true
+            return row
+        }
+        guard path.row < self.groups.count else {
+            let cell = self.cell(self.addingBlock ? self.t("＋ Добавить блок", "＋ Add block") : self.t("＋ Добавить раздел", "＋ Add section"))
+            cell.textLabel?.textColor = self.tone
+            return cell
+        }
+        let group = self.groups[path.row]
+        if self.isSections {
+            let row = self.cell(group.symbol + "   " + group.title(self.ru))
+            row.detailTextLabel?.text = group.ids.isEmpty ? "" : String(group.ids.count)
+            row.showsReorderControl = true
+            return row
+        }
+        let cell = self.cell()
+        cell.showsReorderControl = true
+        let box = UIStackView()
+        box.isUserInteractionEnabled = false
+        box.axis = .vertical
+        box.spacing = 4
+        box.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(box)
+        NSLayoutConstraint.activate([
+            box.leftAnchor.constraint(equalTo: cell.contentView.leftAnchor, constant: 12),
+            box.rightAnchor.constraint(equalTo: cell.contentView.rightAnchor, constant: -4),
+            box.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 7),
+            box.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -9)
+        ])
+        let heading = UIStackView()
+        heading.alignment = .center
+        let name = self.formLabel(group.title(self.ru), size: 16, bold: true)
+        name.numberOfLines = 1
+        heading.addArrangedSubview(name)
+        let count = self.formLabel(group.id == "recent" ? "\(self.session.draft.recentLimit)   ✎" : "✎", size: 17)
+        count.textColor = self.tone
+        count.setContentHuggingPriority(.required, for: .horizontal)
+        heading.addArrangedSubview(count)
+        heading.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        box.addArrangedSubview(heading)
+        let posts = group.ids.compactMap(self.session.post)
+        if group.id == "sections" && !self.session.draft.sections.isEmpty {
+            let row = UIStackView()
+            row.distribution = .fillEqually
+            row.spacing = 7
+            for section in self.session.draft.sections.prefix(4) {
+                let badge = self.formLabel(section.symbol + "\n" + section.title(self.ru), size: 13, bold: true)
+                badge.numberOfLines = 2
+                badge.adjustsFontSizeToFitWidth = true
+                badge.textAlignment = .center
+                badge.backgroundColor = self.tone.withAlphaComponent(0.10)
+                badge.layer.cornerRadius = 13
+                badge.clipsToBounds = true
+                row.addArrangedSubview(badge)
+            }
+            box.addArrangedSubview(row)
+        } else if group.id == "hero", let post = posts.first {
+            let preview = CatalogBanner(post: post, card: post.style, ru: self.ru, title: post.title, source: self.session.source, theme: self.session.theme)
+            box.addArrangedSubview(preview)
+        } else if !posts.isEmpty {
+            let rows = UIStackView()
+            rows.axis = .vertical
+            rows.distribution = .fillEqually
+            for post in posts.prefix(2) {
+                let label = self.formLabel(post.headline + "   ›", size: 14, bold: true)
+                label.numberOfLines = 2
+                rows.addArrangedSubview(label)
+            }
+            box.addArrangedSubview(rows)
+        } else {
+            let label = self.formLabel(group.id == "recent" ? self.t("Автоматически из ленты", "Automatic from feed") :
+                (group.id == "sections" ? self.t("＋ Добавить раздел", "＋ Add section") : self.t("Посты и порядок  ›", "Posts and order  ›")), size: 13)
+            label.textColor = self.secondary
+            box.addArrangedSubview(label)
+        }
+        cell.accessibilityLabel = group.title(self.ru)
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
+        tableView.deselectRow(at: path, animated: true)
+        let anchor = tableView.cellForRow(at: path) ?? UITableViewCell()
+        if case let .posts(groupId) = self.page {
+            let id = self.ids[path.row]
+            var choices: [(String, () -> Void)] = []
+            let post = self.session.post(id)
+            if let post {
+                choices.append((self.t("Карточка поста", "Edit card"), { [weak self] in
+                    guard let self else { return }
+                    self.navigationController?.pushViewController(CatalogCardController(session: self.session, post: post), animated: true)
+                }))
+            }
+            self.options(post?.headline ?? self.t("Пост недоступен", "Unavailable post"), from: anchor, choices,
+                destructive: (self.t("Убрать из подборки", "Remove from collection"), { [weak self] in
+                    guard let self else { return }
+                    var board = self.session.draft
+                    board.update(groupId) { $0.ids.removeAll { $0 == id } }
+                    self.session.save(board)
+                }))
+            return
+        }
+        guard path.row < self.groups.count else { self.editGroup(nil); return }
+        let item = self.groups[path.row]
+        switch item.id {
+        case "sections":
+            self.navigationController?.pushViewController(CatalogStructureController(session: self.session, page: .sections), animated: true)
+        case "recent":
+            self.navigationController?.pushViewController(CatalogRecentController(session: self.session), animated: true)
+        default:
+            let choices: [(String, () -> Void)] = [
+                (self.t("Посты и порядок", "Posts and order"), { [weak self] in
+                    guard let self else { return }
+                    self.navigationController?.pushViewController(CatalogStructureController(session: self.session, page: .posts(item.id)), animated: true)
+                }),
+                (self.t("Добавить посты", "Add posts"), { [weak self] in self?.archive(item.id) }),
+                (self.t("Изменить", "Edit"), { [weak self] in self?.editGroup(item) })
+            ]
+            self.options(item.title(self.ru), from: anchor, choices, destructive: item.id == "hero" ? nil :
+                (self.t("Убрать из каталога", "Remove from catalog"), { [weak self] in
+                    guard let self else { return }
+                    self.confirm(self.t("Убрать подборку?", "Remove collection?"), self.t("Посты останутся в канале.", "Posts will stay in the channel."), self.t("Убрать", "Remove"), destructive: true) {
+                        var board = self.session.draft
+                        board.sections.removeAll { $0.id == item.id }
+                        board.blocks.removeAll { $0.id == item.id }
+                        self.session.save(board)
+                    }
+                }))
+        }
+    }
+
+    private func editGroup(_ current: CatalogSection?) {
+        let prompt = UIAlertController(title: self.addingBlock ? self.t("Блок витрины", "Showcase block") : self.t("Раздел", "Section"), message: nil, preferredStyle: .alert)
+        prompt.addTextField { field in
+            field.placeholder = self.t("Название", "Title")
+            field.text = current?.title(self.ru)
+        }
+        if !self.addingBlock {
+            prompt.addTextField { field in
+                field.placeholder = self.t("Эмодзи", "Emoji")
+                field.text = current?.symbol ?? "📂"
+            }
+        }
+        prompt.addAction(UIAlertAction(title: self.t("Отмена", "Cancel"), style: .cancel))
+        prompt.addAction(UIAlertAction(title: self.t("Сохранить", "Save"), style: .default, handler: { [weak self, weak prompt] _ in
+            guard let self, let fields = prompt?.textFields else { return }
+            let name = (fields[0].text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name.count <= 32, !self.groups.contains(where: {
+                $0.id != current?.id && $0.title(self.ru).localizedCaseInsensitiveCompare(name) == .orderedSame
+            }), !["свежие", "recent"].contains(name.lowercased()) else {
+                self.session.notice(self.t("Укажите уникальное название до 32 символов.", "Choose a unique name up to 32 characters."))
+                return
+            }
+            let emoji = fields.count == 2 ? fields[1].text?.first.map { String($0) } ?? "📂" : "⭐️"
+            var board = self.session.draft
+            if let current {
+                board.update(current.id) { $0.name = name; $0.english = nil; $0.symbol = emoji }
+            } else {
+                let item = CatalogSection(UUID().uuidString, emoji, name)
+                if self.addingBlock { board.blocks.append(item) } else { board.sections.append(item) }
+            }
+            self.session.save(board)
+        }))
+        self.present(prompt, animated: true)
+    }
+}

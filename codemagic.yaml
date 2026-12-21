@@ -1,0 +1,42 @@
+# Manual builds only. Enable SSH/VNC access in the Start new build dialog.
+workflows:
+  catalog-simulator:
+    name: Channel Catalog - iPhone 17 Pro
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: '26.4'
+    scripts:
+      - name: Build the standalone iOS demo
+        script: |
+          set -euo pipefail
+          xcodebuild -project ChannelCatalogDemo.xcodeproj \
+            -scheme ChannelCatalogDemo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO build
+          mkdir -p out
+          ditto -c -k --sequesterRsrc --keepParent \
+            build/Build/Products/Debug-iphonesimulator/ChannelCatalogDemo.app \
+            out/ChannelCatalogDemo-simulator.zip
+      - name: Open the catalog in Simulator for the VNC session
+        script: |
+          set -euo pipefail
+          device="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for phone in devices.get("com.apple.CoreSimulator.SimRuntime.iOS-26-4", []):
+              if phone["name"] == "iPhone 17 Pro":
+                  print(phone["udid"])
+                  break
+          else:
+              sys.exit("The iPhone 17 Pro simulator for iOS 26.4 is missing.")
+          ')"
+          xcrun simctl bootstatus "$device" -b
+          open -a Simulator --args -CurrentDeviceUDID "$device"
+          app="build/Build/Products/Debug-iphonesimulator/ChannelCatalogDemo.app"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" org.channelcatalog.designers.demo -AppleLanguages '(ru)' -AppleLocale ru_RU
+          echo "Catalog is open. Connect via Codemagic VNC. Cancel the build when done."
+    artifacts:
+      - out/ChannelCatalogDemo-simulator.zip

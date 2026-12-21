@@ -1,0 +1,20 @@
+# The private simulator repository shares a directory with the full client patch.
+/ChannelCatalog.patch
+/submodules/TelegramCore/
+/submodules/TelegramUI/Sources/ChatController*.swift
+/submodules/TelegramUI/Sources/ChannelCatalogTelegram.swift
+/submodules/TelegramUI/Sources/ChannelCatalogDelivery.swift
+/submodules/TelegramUI/Sources/ChannelCatalogSync.swift
+
+# Local build products and developer state
+/build/
+/out/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+.env
+.env.*
+*.mobileprovision
+*.p12
+*.p8

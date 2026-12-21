@@ -1,0 +1,181 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        CA7A10D000000000000000C8 /* ChannelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000064; };
+        CA7A10D000000000000000C9 /* ChannelCatalogBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000065; };
+        CA7A10D000000000000000CA /* ChannelCatalogAdmin.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000066; };
+        CA7A10D000000000000000CB /* ChannelCatalogStructure.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000067; };
+        CA7A10D000000000000000CC /* ChannelCatalogArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000068; };
+        CA7A10D000000000000000CD /* ChannelCatalogForms.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000069; };
+        CA7A10D000000000000000CE /* ChannelCatalogCompose.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D0000000000000006A; };
+        CA7A10D000000000000000CF /* CatalogDemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D0000000000000006B; };
+        CA7A10D000000000000000D0 /* Designers.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D0000000000000006C; };
+        CA7A10D000000000000000DD /* Media in Resources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000079; };
+
+        CA7A10D00000000000000064 /* ChannelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalog.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000065 /* ChannelCatalogBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogBoard.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000066 /* ChannelCatalogAdmin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogAdmin.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000067 /* ChannelCatalogStructure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogStructure.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000068 /* ChannelCatalogArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogArchive.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000069 /* ChannelCatalogForms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogForms.swift; sourceTree = "<group>"; };
+        CA7A10D0000000000000006A /* ChannelCatalogCompose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogCompose.swift; sourceTree = "<group>"; };
+        CA7A10D0000000000000006B /* CatalogDemo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogDemo.swift; sourceTree = "<group>"; };
+        CA7A10D0000000000000006C /* Designers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Designers.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000078 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        CA7A10D00000000000000079 = {isa = PBXFileReference; lastKnownFileType = folder; path = Media; sourceTree = "<group>"; };
+        CA7A10D00000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChannelCatalogDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+
+        CA7A10D00000000000000001 = {
+            isa = PBXProject;
+            attributes = { BuildIndependentTargetsInParallel = YES; };
+            buildConfigurationList = CA7A10D0000000000000000A;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = ru;
+            hasScannedForEncodings = 0;
+            knownRegions = (ru, en, Base,);
+            mainGroup = CA7A10D00000000000000002;
+            productRefGroup = CA7A10D00000000000000005;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (CA7A10D00000000000000006,);
+        };
+        CA7A10D00000000000000002 = {
+            isa = PBXGroup;
+            children = (CA7A10D00000000000000003, CA7A10D00000000000000004, CA7A10D00000000000000005,);
+            sourceTree = "<group>";
+        };
+        CA7A10D00000000000000003 /* Demo */ = {
+            isa = PBXGroup;
+            children = (CA7A10D0000000000000006B, CA7A10D0000000000000006C, CA7A10D00000000000000078, CA7A10D00000000000000079,);
+            path = Demo;
+            sourceTree = "<group>";
+        };
+        CA7A10D00000000000000004 /* Shared UI */ = {
+            isa = PBXGroup;
+            children = (
+                CA7A10D00000000000000064 /* ChannelCatalog.swift */,
+                CA7A10D00000000000000065 /* ChannelCatalogBoard.swift */,
+                CA7A10D00000000000000066 /* ChannelCatalogAdmin.swift */,
+                CA7A10D00000000000000067 /* ChannelCatalogStructure.swift */,
+                CA7A10D00000000000000068 /* ChannelCatalogArchive.swift */,
+                CA7A10D00000000000000069 /* ChannelCatalogForms.swift */,
+                CA7A10D0000000000000006A /* ChannelCatalogCompose.swift */,
+            );
+            name = "Shared UI";
+            path = "submodules/TelegramUI/Sources";
+            sourceTree = "<group>";
+        };
+        CA7A10D00000000000000005 = {isa = PBXGroup; children = (CA7A10D00000000000000009,); name = Products; sourceTree = "<group>"; };
+
+        CA7A10D00000000000000006 /* ChannelCatalogDemo */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = CA7A10D0000000000000000B;
+            buildPhases = (CA7A10D00000000000000007, CA7A10D00000000000000014, CA7A10D00000000000000008,);
+            buildRules = ();
+            dependencies = ();
+            name = ChannelCatalogDemo;
+            productName = ChannelCatalogDemo;
+            productReference = CA7A10D00000000000000009;
+            productType = "com.apple.product-type.application";
+        };
+        CA7A10D00000000000000007 /* Sources */ = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (
+                CA7A10D000000000000000C8 /* ChannelCatalog.swift in Sources */,
+                CA7A10D000000000000000C9 /* ChannelCatalogBoard.swift in Sources */,
+                CA7A10D000000000000000CA /* ChannelCatalogAdmin.swift in Sources */,
+                CA7A10D000000000000000CB /* ChannelCatalogStructure.swift in Sources */,
+                CA7A10D000000000000000CC /* ChannelCatalogArchive.swift in Sources */,
+                CA7A10D000000000000000CD /* ChannelCatalogForms.swift in Sources */,
+                CA7A10D000000000000000CE /* ChannelCatalogCompose.swift in Sources */,
+                CA7A10D000000000000000CF /* CatalogDemo.swift in Sources */,
+                CA7A10D000000000000000D0 /* Designers.swift in Sources */,
+            );
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        CA7A10D00000000000000014 /* Frameworks */ = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        CA7A10D00000000000000008 /* Resources */ = {
+            isa = PBXResourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (CA7A10D000000000000000DD,);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+
+        CA7A10D0000000000000000C /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                CLANG_ENABLE_OBJC_ARC = YES;
+                SDKROOT = iphoneos;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                SWIFT_VERSION = 5.0;
+                ONLY_ACTIVE_ARCH = YES;
+                DEBUG_INFORMATION_FORMAT = dwarf;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+            };
+            name = Debug;
+        };
+        CA7A10D0000000000000000D /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CLANG_ENABLE_MODULES = YES;
+                CLANG_ENABLE_OBJC_ARC = YES;
+                SDKROOT = iphoneos;
+                IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+                SWIFT_VERSION = 5.0;
+                DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+                SWIFT_COMPILATION_MODE = wholemodule;
+                SWIFT_OPTIMIZATION_LEVEL = "-O";
+            };
+            name = Release;
+        };
+        CA7A10D0000000000000000E /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = Demo/Info.plist;
+                MARKETING_VERSION = 1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.channelcatalog.designers.demo;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = 1;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+            };
+            name = Debug;
+        };
+        CA7A10D0000000000000000F /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = Demo/Info.plist;
+                MARKETING_VERSION = 1.0;
+                PRODUCT_BUNDLE_IDENTIFIER = org.channelcatalog.designers.demo;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                SUPPORTS_MACCATALYST = NO;
+                TARGETED_DEVICE_FAMILY = 1;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+            };
+            name = Release;
+        };
+
+        CA7A10D0000000000000000A = {isa = XCConfigurationList; buildConfigurations = (CA7A10D0000000000000000C, CA7A10D0000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        CA7A10D0000000000000000B = {isa = XCConfigurationList; buildConfigurations = (CA7A10D0000000000000000E, CA7A10D0000000000000000F,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+    };
+    rootObject = CA7A10D00000000000000001;
+}

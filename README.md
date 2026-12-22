@@ -2,11 +2,28 @@
 
 A second way to browse a Telegram channel. Readers can switch between the feed and a catalog of posts organized by the channel's admins.
 
-**[Watch the 27-second presentation](Preview/ChannelCatalog.mp4?raw=true)** · [Run the iPhone demo](#run-the-iphone-demo) · [Telegram iOS patch](Integration/) · [@grach_bay](https://t.me/grach_bay)
+https://github.com/user-attachments/assets/faf4c15b-608b-44be-9131-e79131b0bd81
 
-| Feed | Catalog | Chats | Editor |
-| :---: | :---: | :---: | :---: |
-| [![Channel feed showing the original post](Preview/Feed.png)](Preview/Feed.png) | [![Catalog with a featured post, sections and recent posts](Preview/Catalog.png)](Preview/Catalog.png) | [![Posts in the Chats section in a two-column grid](Preview/Chats.png)](Preview/Chats.png) | [![Admin editor with draggable blocks and a publish button](Preview/Editor.png)](Preview/Editor.png) |
+[Download the original MP4 (1440 × 1440, 41 MB)](Preview/ChannelCatalog.mp4?raw=true) · [Run the iPhone demo](#run-the-iphone-demo) · [Telegram iOS patch](Integration/) · [@grach_bay](https://t.me/grach_bay)
+
+<table>
+  <thead>
+    <tr>
+      <th width="25%">Feed</th>
+      <th width="25%">Catalog</th>
+      <th width="25%">Chats</th>
+      <th width="25%">Editor</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="25%" align="center"><a href="Preview/Feed.png"><img width="220" src="Preview/Feed.png" alt="Channel feed showing the original post"></a></td>
+      <td width="25%" align="center"><a href="Preview/Catalog.png"><img width="220" src="Preview/Catalog.png" alt="Catalog with a featured post, sections and recent posts"></a></td>
+      <td width="25%" align="center"><a href="Preview/Chats.png"><img width="220" src="Preview/Chats.png" alt="Posts in the Chats section in a two-column grid"></a></td>
+      <td width="25%" align="center"><a href="Preview/Editor.png"><img width="220" src="Preview/Editor.png" alt="Admin editor with draggable blocks and a publish button"></a></td>
+    </tr>
+  </tbody>
+</table>
 
 *Screenshots from the iPhone simulator. The video is a FilmCraft presentation of the interactions.*
 

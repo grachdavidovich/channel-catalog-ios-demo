@@ -10,7 +10,7 @@
             </BuildActionEntry>
         </BuildActionEntries>
     </BuildAction>
-    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
+    <TestAction systemAttachmentLifetime="keepAlways" userAttachmentLifetime="keepAlways" preferredScreenCaptureFormat="screenRecording" buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
         <Testables>
             <TestableReference skipped="NO">
                 <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="CA7A10D00000000000000101" BuildableName="CatalogUITests.xctest" BlueprintName="CatalogUITests" ReferencedContainer="container:ChannelCatalogDemo.xcodeproj"/>

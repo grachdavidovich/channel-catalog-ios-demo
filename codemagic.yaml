@@ -16,40 +16,16 @@ workflows:
           print(next(d["udid"] for os, group in devices.items() if "iOS-26-4" in os for d in group if d["name"] == "iPhone 17 Pro"))
           ')
           xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
-          python3 -u - "$device" <<'PY'
-          import signal, subprocess, sys, time, threading
-          device = sys.argv[1]
-          build = subprocess.Popen(["xcodebuild","test","-project","ChannelCatalogDemo.xcodeproj","-scheme","ChannelCatalogDemo",
-              "-configuration","Debug","-sdk","iphonesimulator","-destination","id="+device,"-destination-timeout","16",
-              "-parallel-testing-enabled","NO","-resultBundlePath","Result.xcresult","-only-testing:CatalogUITests"],
-              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-          def log():
-              with open("events.log", "w") as out:
-                  for line in build.stdout:
-                      if any(k in line for k in ("CATQA", "error:", "failed", "SUCCEEDED", "Test Case", "Executed ", "TEST FAILED", "Test session")):
-                          print(line.strip())
-                          out.write(line)
-                          out.flush()
-          reader = threading.Thread(target=log)
-          reader.start()
-          recorder = None
-          boot = subprocess.Popen(["xcrun","simctl","bootstatus",device],stdout=subprocess.DEVNULL)
-          while boot.poll() is None and build.poll() is None:
-              time.sleep(1)
-          if build.poll() is None:
-              print("Capture started",time.time())
-              recorder = subprocess.Popen(["xcrun","simctl","io",device,"recordVideo","--codec=h264","Catalog.mov"])
-          try:
-              result = build.wait()
-              reader.join()
-          finally:
-              if recorder and recorder.poll() is None:
-                  recorder.send_signal(signal.SIGINT)
-                  recorder.wait(timeout=45)
-          sys.exit(result)
-          PY
+          trap 'xcrun xcresulttool export attachments --path Result.xcresult --output-path Shots || true' EXIT
+          xcodebuild test -project ChannelCatalogDemo.xcodeproj -scheme ChannelCatalogDemo \
+            -configuration Debug -sdk iphonesimulator -destination "id=$device" -destination-timeout 16 \
+            -parallel-testing-enabled NO -resultBundlePath Result.xcresult \
+            -only-testing:CatalogUITests 2>&1 | awk '/CATQA|error:|failed|SUCCEEDED|Test Case|Executed [0-9]|Testing started|Test Suite|TEST FAILED|Test session|warning:.*[Rr]ecord/ {print;fflush()}' | tee events.log
     artifacts:
-      - Catalog.mov
+      - Shots/*.mp4
+      - Shots/*.mov
+      - Shots/*.m4v
+      - Shots/manifest.json
       - events.log
   catalog-simulator:
     name: Channel Catalog - iPhone 17 Pro

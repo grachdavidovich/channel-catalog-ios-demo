@@ -116,6 +116,41 @@ class CatalogForm: CatalogPage, UIImagePickerControllerDelegate, UINavigationCon
     }
 }
 
+// UIKit's full material hides the underlying cards. Keep just a fraction of the blur
+// and animate the wrapper so interactive sheet dismissal can be cancelled.
+private final class CatalogBackdrop: UIView {
+    private let material = UIVisualEffectView(effect: nil)
+    private var blur: UIViewPropertyAnimator?
+    private let amount: CGFloat
+
+    init(amount: CGFloat) {
+        self.amount = amount
+        super.init(frame: .zero)
+        self.alpha = 0
+        self.isUserInteractionEnabled = false
+        self.material.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        self.addSubview(self.material)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        self.blur?.stopAnimation(true)
+        self.blur = nil
+        self.material.effect = nil
+        guard self.window != nil, !UIAccessibility.isReduceTransparencyEnabled else { return }
+        self.material.frame = self.bounds
+        let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
+            self?.material.effect = UIBlurEffect(style: .regular)
+        }
+        animator.fractionComplete = self.amount
+        self.blur = animator
+    }
+
+    deinit { self.blur?.stopAnimation(true) }
+}
+
 final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
     let post: CatalogPost
     let source: CatalogSource
@@ -124,7 +159,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
     let section: String
     weak var origin: UIView?
     var open: (() -> UIView?)?
-    private let blur = UIVisualEffectView(effect: nil)
+    private let blur = CatalogBackdrop(amount: 0.23)
     private let dim = UIControl()
     private let panel = UIView()
     private let scroll = CatalogScrollView()
@@ -333,7 +368,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
         self.view.layoutIfNeeded()
         UIView.animate(withDuration: CatalogMotion.enabled ? 0.35 : 0) {
             self.dim.alpha = 1
-            if !UIAccessibility.isReduceTransparencyEnabled { self.blur.effect = UIBlurEffect(style: .light) }
+            self.blur.alpha = 1
         }
         if let source = self.origin, source.window != nil {
             CatalogMotion.reveal(self.panel, from: source.convert(source.bounds, to: self.panel), duration: 0.86)
@@ -367,6 +402,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
         case .changed:
             self.panel.transform = CGAffineTransform(translationX: 0, y: y)
             self.dim.alpha = max(0,1-y/max(1,self.panel.bounds.height))
+            self.blur.alpha = self.dim.alpha
         case .ended where y > self.panel.bounds.height*0.2 || pan.velocity(in: self.view).y > 760:
             self.closeSheet()
         case .cancelled, .failed, .ended:
@@ -374,6 +410,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
                            usingSpringWithDamping: 0.9, initialSpringVelocity: 0, options: [.beginFromCurrentState], animations: {
                 self.panel.transform = .identity
                 self.dim.alpha = 1
+                self.blur.alpha = 1
             }, completion: nil)
         default: break
         }
@@ -396,7 +433,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
         }
         UIView.animate(withDuration: duration * 0.62, delay: 0, options: [.beginFromCurrentState,.curveEaseOut], animations: {
             self.dim.alpha = 0
-            self.blur.effect = nil
+            self.blur.alpha = 0
             self.panel.alpha = 0
             self.panel.transform = match ? CGAffineTransform(scaleX: 0.96, y: 0.96) : CGAffineTransform(translationX: 0, y: 80)
         }, completion: nil)
@@ -409,7 +446,7 @@ final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
 
 final class CatalogRecentController: CatalogForm {
     private let number = UITextField()
-    private let backdrop = UIVisualEffectView(effect: nil)
+    private let backdrop = CatalogBackdrop(amount: 0.18)
     init(session: CatalogAdminSession) { super.init(session: session, title: session.t("Свежие", "Recent")) }
     required init?(coder: NSCoder) { return nil }
 
@@ -497,16 +534,16 @@ final class CatalogRecentController: CatalogForm {
         self.backdrop.isUserInteractionEnabled = false
         self.backdrop.autoresizingMask = [.flexibleWidth,.flexibleHeight]
         root.addSubview(self.backdrop)
-        UIView.animate(withDuration: CatalogMotion.enabled ? 0.32 : 0) { self.backdrop.effect = UIBlurEffect(style: .light) }
+        UIView.animate(withDuration: CatalogMotion.enabled ? 0.32 : 0) { self.backdrop.alpha = 1 }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        let remove = { self.backdrop.effect = nil }
+        let remove = { self.backdrop.alpha = 0 }
         if let coordinator = self.transitionCoordinator {
             coordinator.animate(alongsideTransition: { _ in remove() }, completion: { context in
                 if context.isCancelled && !UIAccessibility.isReduceTransparencyEnabled {
-                    self.backdrop.effect = UIBlurEffect(style: .light)
+                    self.backdrop.alpha = 1
                 } else { self.backdrop.removeFromSuperview() }
             })
         } else {

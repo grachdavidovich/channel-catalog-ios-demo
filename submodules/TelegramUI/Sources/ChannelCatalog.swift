@@ -228,15 +228,33 @@ final class CatalogPostButton: UIControl {
 
     var cover: UIView { self.custom.image == nil ? self.picture : self.custom }
 
+    var pictureFrame: CGRect { self.picture.layer.presentation()?.frame ?? self.picture.frame }
+    var usesOriginal: Bool { self.fallback.isHidden && self.custom.image == nil }
+
+    func fadeOldLabels(in scroll: UIScrollView) {
+        let area: CGRect
+        if self.compact {
+            area = CGRect(x: self.title.frame.minX, y: 0, width: self.bounds.width-self.title.frame.minX, height: self.bounds.height)
+        } else {
+            area = CGRect(x: 0, y: self.picture.frame.maxY, width: self.bounds.width, height: 49)
+        }
+        guard !area.isEmpty, let old = self.resizableSnapshotView(from: area, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+        old.frame = self.convert(area, to: scroll)
+        scroll.insertSubview(old, at: 0)
+        CatalogMotion.dissolve(old, duration: 0.15)
+    }
+
     func reflow(from rect: CGRect, in container: UIView, delay: Double) {
         let start = self.convert(rect, from: container)
-        for media in [self.picture, self.custom, self.fallback] as [UIView] where !media.isHidden {
-            CatalogMotion.move(media, from: start, duration: 0.73, delay: delay, horizontalDelay: 0.18)
-        }
-        let badge = CGRect(x: start.maxX-self.stamp.bounds.width-5, y: start.maxY-23,
-                           width: self.stamp.bounds.width, height: 18)
-        CatalogMotion.move(self.stamp, from: badge, duration: 0.73, delay: delay, horizontalDelay: 0.18)
-        self.revealText(delay: delay + (self.compact ? 0.36 : 0.29))
+        CatalogMotion.reflow([self.picture,self.custom,self.fallback], stamp: self.stamp,
+                             from: start, to: self.picture.frame, list: self.compact, delay: delay)
+        let crossesColumn = abs(start.minX-self.picture.frame.minX) > 24
+        self.revealText(delay: delay + (crossesColumn ? 0.57 : 0.46))
+    }
+
+    func landCaption(delay: Double) {
+        self.revealText(delay: delay)
+        CatalogMotion.fadeIn(self.stamp, delay: delay, duration: 0.23)
     }
 
     func revealText(delay: Double) {
@@ -493,10 +511,10 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private weak var detailSheet: UIViewController?
     var feedMedia: ((Int32) -> UIView?)?
     var feedSnapshot: (() -> UIView?)?
-    private var revealOnLoad = false
     private var returningFromFeed = false
     private var pendingInsertion = false
-    private var publishingFrom: CGRect?
+    private weak var handoff: CatalogHandoff?
+    private weak var pageUnderlay: UIView?
 
     init(source: CatalogSource, theme: CatalogTheme, russian: Bool, preview: CatalogBoard? = nil) {
         self.source = source
@@ -597,6 +615,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
 
     @objc private func startEditor() {
         guard !self.preview, self.editor == nil, self.source.rights.manage else { return }
+        self.cancelTransition()
         let editor = CatalogAdminSession(host: self)
         self.editor = editor
         self.visibilityChanged?(true)
@@ -618,6 +637,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
 
     func displayPublished(_ board: CatalogBoard, newPost: Bool = false) {
         if newPost { self.pendingInsertion = true }
+        self.cancelTransition()
         self.board = board
         self.section = nil
         self.expanded = false
@@ -666,7 +686,8 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private func applyColors() {
         let palette = self.theme.list
         self.header.backgroundColor = palette.plainBackgroundColor.withAlphaComponent(0.96)
-        self.body.backgroundColor = palette.plainBackgroundColor
+        self.body.backgroundColor = palette.plainBackgroundColor.withAlphaComponent(1)
+        self.backgroundColor = self.showCatalog ? self.body.backgroundColor : .clear
         self.sectionsTitle.textColor = palette.itemPrimaryTextColor
         self.manage.tintColor = palette.itemAccentColor
         self.notice.textColor = palette.itemSecondaryTextColor
@@ -718,11 +739,52 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         else { self.displayCatalog(!self.showCatalog, animated: true) }
     }
 
-    func revealPublished(_ board: CatalogBoard, from banner: CGRect?) {
-        self.publishingFrom = banner
+    // The editor is still on top. Lay out the real published board before handing it the screen.
+    func preparePublication(_ board: CatalogBoard, posts: [CatalogPost]) {
         self.pendingInsertion = false
-        self.revealOnLoad = CatalogMotion.enabled
+        self.returningFromFeed = false
+        if self.didPublish != nil { self.manage.isHidden = true }
         self.displayPublished(board)
+        if !self.loaded && !posts.isEmpty {
+            self.setPosts(posts)
+        }
+        self.layoutIfNeeded()
+    }
+
+    func revealPublication(in presenter: UIView, snapshot: UIView, banner: CatalogBanner?, tiles: [UIView]) {
+        guard CatalogMotion.enabled, self.showCatalog, self.isDescendant(of: presenter) else { return }
+        self.layoutIfNeeded()
+        let stage = CatalogHandoff(in: presenter, snapshot: snapshot)
+        self.handoff = stage
+        if let source = banner, let target = self.featured.first, source.postId == target.postId,
+           stage.transfer(source, to: target) {
+            CatalogMotion.fadeIn(self.pages, delay: 0.24)
+        } else {
+            CatalogMotion.appear(self.hero, dy: 14, scale: 0.95)
+        }
+        for tile in self.categories where tile.frame.intersects(self.sectionRail.bounds) {
+            let delay = 0.04 * Double(tile.tag % 4)
+            if let source = tiles.first(where: { $0.tag == tile.tag }), stage.transfer(source, to: tile, delay: delay) { continue }
+            CatalogMotion.appear(tile, delay: 0.14+delay, dy: 18, scale: 0.88)
+        }
+        for view in [self.sectionsTitle,self.all,self.recentTitle,self.recentButton] as [UIView] {
+            CatalogMotion.appear(view, delay: 0.10, dy: 10, scale: 1, duration: 0.52)
+        }
+        for (i,card) in self.recentCards.prefix(4).enumerated() {
+            CatalogMotion.appear(card, delay: 0.14+Double(i)*0.046, dy: 28, scale: 0.84, duration: 0.86)
+        }
+        for (_, button, rows) in self.collections {
+            CatalogMotion.fadeIn(button, delay: 0.19)
+            for (i,row) in rows.enumerated() { CatalogMotion.appear(row, delay: 0.20+Double(i)*0.04) }
+        }
+        stage.finish(duration: 0.35)
+    }
+
+    private func cancelTransition() {
+        self.handoff?.removeFromSuperview()
+        self.pageUnderlay?.removeFromSuperview()
+        self.body.layer.mask = nil
+        self.body.layer.removeAnimation(forKey: "catalog.position")
     }
 
     func revealNewPostIfNeeded() {
@@ -747,41 +809,34 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private func animateHome() {
         guard CatalogMotion.enabled else { return }
         if self.section != nil {
-            if self.returningFromFeed {
-                CatalogMotion.move(self.body, from: self.body.frame.offsetBy(dx: -self.bounds.width*0.16, dy: 0), duration: 0.72)
-            }
+            CatalogMotion.move(self.body, from: self.body.frame.offsetBy(dx: -self.bounds.width*0.16, dy: 0), duration: 0.72)
             return
         }
-        if let source = self.publishingFrom, !source.isEmpty {
-            let frame = self.scroll.convert(source, from: self)
-            CatalogMotion.move(self.hero, from: frame.insetBy(dx: -6, dy: 0), duration: 0.82)
-            if let banner = self.featured.first {
-                CatalogMotion.move(banner, from: CGRect(origin: banner.frame.origin, size: frame.size), duration: 0.82)
-            }
-        } else {
-            CatalogMotion.appear(self.hero, delay: 0.12, dy: 19, scale: 0.87, duration: 0.84)
-        }
-        CatalogMotion.fadeIn(self.pages, delay: 0.26)
-        CatalogMotion.fadeIn(self.sectionsTitle, delay: 0.19)
-        CatalogMotion.fadeIn(self.all, delay: 0.19)
+        let stage = self.handoff
+        CatalogMotion.appear(self.hero, delay: 0.27, dy: 19, scale: 0.87, duration: 0.86)
+        CatalogMotion.fadeIn(self.pages, delay: 0.37)
+        CatalogMotion.fadeIn(self.sectionsTitle, delay: 0.46)
+        CatalogMotion.fadeIn(self.all, delay: 0.46)
         for (i,tile) in self.categories.enumerated() where tile.frame.intersects(self.sectionRail.bounds) {
-            CatalogMotion.appear(tile, delay: 0.22 + Double(i%4)*0.044, dy: 26, scale: 0.78)
+            CatalogMotion.appear(tile, delay: 0.47+Double(i%4)*0.044, dy: 26, scale: 0.78, duration: 0.55)
         }
-        CatalogMotion.fadeIn(self.recentTitle, delay: 0.22)
-        CatalogMotion.fadeIn(self.recentButton, delay: 0.22)
-        for (i,card) in self.recentCards.enumerated() where card.frame.intersects(self.fresh.bounds) {
-            let delay = Double(i%4)*0.046
-            if self.returningFromFeed, let media = self.feedMedia?(card.id) {
-                CatalogMotion.travel(from: media, to: card.cover, in: self.body, duration: 0.76, delay: delay)
-                card.revealText(delay: 0.46+delay)
+        CatalogMotion.fadeIn(self.recentTitle, delay: 0.53)
+        CatalogMotion.fadeIn(self.recentButton, delay: 0.53)
+        let visible = self.recentCards.filter { $0.frame.intersects(self.fresh.bounds) }
+        for (i,card) in visible.enumerated().reversed() {
+            let rank = min(3,i)
+            if let stage, card.usesOriginal, let media = self.feedMedia?(card.id),
+               stage.transfer(media, to: card.cover, recentIndex: rank) {
+                card.landCaption(delay: 0.65+Double(rank)*0.06)
             } else {
-                CatalogMotion.appear(card, delay: 0.26+delay, dy: 28, scale: 0.84, duration: 0.86)
+                CatalogMotion.appear(card, delay: 0.53+Double(rank)*0.046, dy: 23, scale: 0.9, duration: 0.62)
             }
         }
         for (_, button, rows) in self.collections {
-            CatalogMotion.fadeIn(button, delay: 0.26)
-            for (i,row) in rows.enumerated() { CatalogMotion.appear(row, delay: 0.29+Double(i)*0.04) }
+            CatalogMotion.fadeIn(button, delay: 0.53)
+            for (i,row) in rows.enumerated() { CatalogMotion.appear(row, delay: 0.55+Double(i)*0.04) }
         }
+        stage?.finish(duration: 0.53)
     }
 
     private func displayCatalog(_ visible: Bool, animated: Bool) {
@@ -793,19 +848,30 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.colorTabs()
         self.visibilityChanged?(visible)
         let animate = animated && CatalogMotion.enabled
-        let returning = visible && animate && self.section != nil ? self.feedSnapshot?() : nil
-        self.body.layer.mask = nil
-        self.body.layer.removeAnimation(forKey: "catalog.position")
+        let returning = visible && animate ? self.feedSnapshot?() : nil
+        self.cancelTransition()
         self.body.transform = .identity
+        self.backgroundColor = visible ? self.body.backgroundColor : .clear
         if visible {
             self.returningFromFeed = animate
-            self.revealOnLoad = self.revealOnLoad || animate
             self.body.isHidden = false
-            self.body.alpha = animate ? 0 : 1
+            self.body.alpha = 1
+            if self.section == nil, let returning {
+                self.layoutIfNeeded()
+                let stage = CatalogHandoff(in: self.body, snapshot: returning)
+                self.handoff = stage
+                // A slow history load must not leave the feed covering an interactive catalog.
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.35) { [weak self, weak stage] in
+                    guard let self, self.returningFromFeed, let stage, self.handoff === stage else { return }
+                    CatalogMotion.dissolve(stage, duration: 0.18)
+                    self.handoff = nil
+                }
+            }
             self.subscribe()
-            if let returning {
+            if self.section != nil, let returning {
                 returning.frame = self.body.frame
                 self.addSubview(returning)
+                self.pageUnderlay = returning
                 returning.isUserInteractionEnabled = false
                 returning.accessibilityElementsHidden = true
                 returning.frame.origin.x = self.bounds.width
@@ -814,11 +880,9 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
             }
         } else {
             self.history = nil
-            self.revealOnLoad = false
             self.returningFromFeed = false
-            self.publishingFrom = nil
         }
-        UIView.animate(withDuration: animate ? (visible ? 0.38 : 0.29) : 0.0, delay: 0.0,
+        UIView.animate(withDuration: animate && !visible ? 0.29 : 0.0, delay: 0.0,
                        usingSpringWithDamping: 0.9, initialSpringVelocity: 0.0,
                        options: [.beginFromCurrentState, .allowUserInteraction], animations: {
             self.body.alpha = visible ? 1.0 : 0.0
@@ -836,6 +900,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     func detach() {
+        self.cancelTransition()
         self.detailSheet?.dismiss(animated: false)
         self.editor?.close()
         self.history = nil
@@ -846,29 +911,31 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.removeFromSuperview()
     }
 
+    private func setPosts(_ items: [CatalogPost]) {
+        self.posts = items.map { item in
+            var post = item
+            post.style = self.board.cards[String(item.id)] ?? CatalogCard()
+            return post
+        }
+        self.rebuild()
+    }
+
     private func subscribe() {
         let history = CatalogHistory(source: self.source, board: self.board, ru: self.ru)
         self.history = history
-        history.observe { [weak self] items, ready in
-            guard let self, self.showCatalog else { return }
+        history.observe { [weak self, weak history] items, ready in
+            guard let self, let history, self.history === history, self.showCatalog else { return }
             if let sheet = self.detailSheet as? CatalogPostSheet,
                !items.contains(where: { $0.id == sheet.post.id && $0.canPreview }) {
                 sheet.dismiss(animated: false)
             }
             let previous = self.recentCards.first?.id
-            self.posts = items.map { item in
-                var post = item
-                post.style = self.board.cards[String(item.id)] ?? CatalogCard()
-                return post
-            }
             self.loaded = ready
-            self.rebuild()
-            if ready && self.revealOnLoad {
-                self.revealOnLoad = false
+            self.setPosts(items)
+            if ready && self.returningFromFeed {
+                self.returningFromFeed = false
                 self.layoutIfNeeded()
                 self.animateHome()
-                self.publishingFrom = nil
-                self.returningFromFeed = false
             } else if ready && self.editor == nil && !self.pendingInsertion,
                       let previous, let first = self.recentCards.first, first.id != previous,
                       self.recentCards.dropFirst().first?.id == previous, !self.fresh.isDragging,
@@ -956,6 +1023,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     @objc private func selectCard(_ sender: CatalogPostButton) {
+        self.cancelTransition()
         guard !self.preview, self.section != nil, let post = self.posts.first(where: { $0.id == sender.id }),
               post.canPreview, let presenter = self.window?.rootViewController, presenter.presentedViewController == nil else {
             self.showMessage(sender.id)
@@ -999,6 +1067,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     @objc private func toggleSections() {
+        self.cancelTransition()
         self.expanded.toggle()
         self.sectionRail.setContentOffset(.zero, animated: false)
         self.setNeedsLayout()
@@ -1033,8 +1102,8 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     private func showPage(offset: CGFloat, origin: CGRect? = nil) {
+        self.cancelTransition()
         let previous = CatalogMotion.enabled ? self.body.snapshotView(afterScreenUpdates: false) : nil
-        self.body.layer.mask = nil
         self.rebuild()
         self.layoutIfNeeded()
         self.scroll.setContentOffset(CGPoint(x: 0.0, y: min(offset, max(0, self.scroll.contentSize.height - self.scroll.bounds.height))), animated: false)
@@ -1042,9 +1111,16 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
             previous.frame = self.body.frame
             previous.clipsToBounds = true
             if let origin {
+                self.pageUnderlay = previous
+                previous.isUserInteractionEnabled = false
+                previous.accessibilityElementsHidden = true
                 self.insertSubview(previous, belowSubview: self.body)
-                CatalogMotion.dissolve(previous, duration: 0.62)
-                CatalogMotion.reveal(self.body, from: origin, duration: 0.66)
+                UIView.animate(withDuration: 0.56) {
+                    previous.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
+                }
+                CatalogMotion.reveal(self.body, from: origin, duration: 0.68) { [weak previous] in
+                    previous?.removeFromSuperview()
+                }
                 for (i,card) in self.cards.enumerated() where card.frame.intersects(self.scroll.bounds) {
                     let delay = 0.09 + Double(i/2)*0.053 + Double(i%2)*0.032
                     CatalogMotion.appear(card, delay: delay, dy: 26, scale: 0.94, duration: 0.82)
@@ -1064,12 +1140,16 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
 
     @objc private func changeMode() {
         guard let section = self.section else { return }
+        self.cancelTransition()
         let oldOffset = self.scroll.bounds.minY
         let first = self.cards.first(where: { $0.frame.maxY > oldOffset })
         let leadingGap = (first?.frame.minY ?? 0) - oldOffset
         let positions = self.cards.map { card -> CGRect in
-            let media = card.cover
-            return card.convert(media.layer.presentation()?.frame ?? media.frame, to: self.body)
+            if CatalogMotion.enabled && card.frame.intersects(self.scroll.bounds) {
+                card.fadeOldLabels(in: self.scroll)
+            }
+            let media = card.pictureFrame
+            return card.convert(media, to: self.body)
         }
         self.isList = self.mode.selectedSegmentIndex == 1
         self.colorMode()

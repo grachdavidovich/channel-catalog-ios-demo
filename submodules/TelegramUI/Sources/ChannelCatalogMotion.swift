@@ -56,18 +56,25 @@ enum CatalogMotion {
         })
     }
 
-    // The destination is already laid out. Only animate the visible media, never scale the type.
-    static func move(_ view: UIView, from start: CGRect, duration: Double, delay: Double = 0,
-                     spring: Bool = false, horizontalDelay: CGFloat = 0) {
+    private static func ease(_ t: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+        let u = max(0, min(1, (t-start)/(end-start)))
+        return u*u*(3-2*u)
+    }
+
+    private static func frames(_ view: UIView, _ rects: [CGRect], duration: Double, delay: Double) {
+        keys(view.layer, "position", rects.map { NSValue(cgPoint: CGPoint(x: $0.midX, y: $0.midY)) }, duration, delay)
+        if rects.first?.size != view.bounds.size {
+            keys(view.layer, "bounds.size", rects.map { NSValue(cgSize: $0.size) }, duration, delay)
+        }
+    }
+
+    static func move(_ view: UIView, from start: CGRect, duration: Double, delay: Double = 0, spring: Bool = false) {
         guard enabled, !start.isEmpty, !view.bounds.isEmpty else { return }
         let end = view.center
         let size = view.bounds.size
         let progress = spring ? bounce : arrival
-        let positions = progress.enumerated().map { i, t -> NSValue in
-            let x = max(0, (CGFloat(i)/60-horizontalDelay)/(1-horizontalDelay))
-            let horizontal = horizontalDelay == 0 ? t : x*x*(3-2*x)
-            return NSValue(cgPoint: CGPoint(x: start.midX+(end.x-start.midX)*horizontal,
-                                            y: start.midY+(end.y-start.midY)*t))
+        let positions = progress.map { t in
+            NSValue(cgPoint: CGPoint(x: start.midX+(end.x-start.midX)*t, y: start.midY+(end.y-start.midY)*t))
         }
         keys(view.layer, "position", positions, duration, delay)
         if start.size != size {
@@ -79,19 +86,71 @@ enum CatalogMotion {
         }
     }
 
+    // FilmCraft categoryRow: shrink before crossing columns, reverse the path on the way back.
+    static func reflow(_ media: [UIView], stamp: UIView, from start: CGRect, to end: CGRect,
+                       list: Bool, delay: Double) {
+        guard enabled, !start.isEmpty, !end.isEmpty else { return }
+        let rects: [CGRect] = (0...60).map { frame in
+            let t = CGFloat(frame)/60
+            func progress(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
+                list ? ease(t,a,b) : 1-ease(1-t,a,b)
+            }
+            let scale = progress(0,0.69)
+            return CGRect(x: start.minX+(end.minX-start.minX)*progress(0.22,0.93),
+                          y: start.minY+(end.minY-start.minY)*progress(0,0.70),
+                          width: start.width+(end.width-start.width)*scale,
+                          height: start.height+(end.height-start.height)*scale)
+        }
+        for item in media where !item.isHidden {
+            let dx = (end.width-item.bounds.width)/2
+            let dy = (end.height-item.bounds.height)/2
+            let path = rects.map { $0.insetBy(dx: dx*$0.width/end.width, dy: dy*$0.height/end.height) }
+            frames(item, path, duration: 0.73, delay: delay)
+        }
+        if !stamp.isHidden {
+            let size = stamp.bounds.size
+            let badges = rects.map { CGRect(x: $0.maxX-size.width-5, y: $0.maxY-size.height-5,
+                                            width: size.width, height: size.height) }
+            frames(stamp, badges, duration: 0.73, delay: delay)
+        }
+    }
+
+    // The top edge follows a slower path than the width, as in feedToHome.
+    static func land(_ image: UIView, from start: CGRect, index: Int) {
+        let end = image.frame
+        let j = CGFloat(index)
+        let duration = 0.81 + 0.085*Double(index)
+        let rects: [CGRect] = arrival.indices.map { frame -> CGRect in
+            let time = CGFloat(frame)/60 * CGFloat(duration)
+            let y = ease(time, 0.025+0.06*j, CGFloat(duration))
+            let u = max(0, min(1, (time-0.015-0.024*j)/(0.795-0.004*j)))
+            let fraction = u*60
+            let i = min(59, Int(fraction))
+            let shrink = arrival[i] + (arrival[i+1]-arrival[i])*(fraction-CGFloat(i))
+            let arc: CGFloat = index == 0 ? -6 : 6
+            return CGRect(x: start.minX+(end.minX-start.minX)*shrink+arc*sin(.pi*shrink),
+                          y: start.minY+(end.minY-start.minY)*y,
+                          width: start.width+(end.width-start.width)*shrink,
+                          height: start.height+(end.height-start.height)*shrink)
+        }
+        frames(image, rects, duration: duration, delay: 0)
+    }
+
+    static func copyMedia(_ source: UIView) -> UIView? {
+        if let source = source as? UIImageView, let image = source.image {
+            let copy = UIImageView(image: image)
+            copy.contentMode = source.contentMode
+            return copy
+        }
+        return source.snapshotView(afterScreenUpdates: false)
+    }
+
     static func travel(from source: UIView, to target: UIView, in host: UIView, duration: Double, delay: Double = 0) {
         guard enabled, source.window != nil, target.window != nil, !source.bounds.isEmpty, !target.bounds.isEmpty else { return }
         let start = source.convert(source.bounds, to: host)
         let end = target.convert(target.bounds, to: host)
         guard start.intersects(host.bounds), end.intersects(host.bounds) else { return }
-        let image: UIView
-        if let original = source as? UIImageView, let content = original.image {
-            let copy = UIImageView(image: content)
-            copy.contentMode = original.contentMode
-            image = copy
-        } else if let snapshot = source.snapshotView(afterScreenUpdates: false) {
-            image = snapshot
-        } else { return }
+        guard let image = copyMedia(source) else { return }
         image.isUserInteractionEnabled = false
         image.accessibilityElementsHidden = true
         image.clipsToBounds = true
@@ -106,8 +165,8 @@ enum CatalogMotion {
         }, completion: { _ in image.removeFromSuperview() })
     }
 
-    static func reveal(_ view: UIView, from rect: CGRect, duration: Double) {
-        guard enabled, !rect.isEmpty, !view.bounds.isEmpty else { return }
+    static func reveal(_ view: UIView, from rect: CGRect, duration: Double, completion: (() -> Void)? = nil) {
+        guard enabled, !rect.isEmpty, !view.bounds.isEmpty else { completion?(); return }
         let mask = CAShapeLayer()
         let end = view.bounds
         mask.path = UIBezierPath(rect: end).cgPath
@@ -120,6 +179,7 @@ enum CatalogMotion {
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak view, weak mask] in
             if view?.layer.mask === mask { view?.layer.mask = nil }
+            completion?()
         }
         keys(mask, "path", paths, duration)
         CATransaction.commit()
@@ -132,5 +192,61 @@ enum CatalogMotion {
             view.alpha = 0
             view.transform = CGAffineTransform(translationX: slide, y: 0)
         }, completion: { _ in view.removeFromSuperview() })
+    }
+}
+
+// Keep one opaque source frame until the destination is ready. Remove moving
+// elements from that frame so they never appear in two places at once.
+final class CatalogHandoff: UIView {
+    private let backdrop: UIView
+    private let cutouts: UIBezierPath
+
+    init(in parent: UIView, snapshot: UIView) {
+        self.backdrop = snapshot
+        self.cutouts = UIBezierPath(rect: CGRect(origin: .zero, size: parent.bounds.size))
+        super.init(frame: parent.bounds)
+        self.isUserInteractionEnabled = false
+        self.accessibilityElementsHidden = true
+        self.clipsToBounds = true
+        snapshot.frame = self.bounds
+        self.addSubview(snapshot)
+        parent.addSubview(self)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func transfer(_ source: UIView, to target: UIView, recentIndex: Int? = nil, delay: Double = 0) -> Bool {
+        guard source.window != nil, target.window != nil else { return false }
+        let a = source.convert(source.bounds, to: self)
+        let b = target.convert(target.bounds, to: self)
+        guard a.intersects(self.bounds), b.intersects(self.bounds), !a.isEmpty, !b.isEmpty else { return false }
+        guard let copy = CatalogMotion.copyMedia(source) else { return false }
+        self.cutouts.append(UIBezierPath(roundedRect: a, cornerRadius: source.layer.cornerRadius))
+        copy.clipsToBounds = true
+        copy.layer.cornerRadius = target.layer.cornerRadius
+        copy.frame = b
+        self.addSubview(copy)
+        let fade: Double
+        if let index = recentIndex {
+            CatalogMotion.land(copy, from: a, index: index)
+            fade = 0.73 + Double(index)*0.085
+        } else {
+            CatalogMotion.move(copy, from: a, duration: 0.66, delay: delay)
+            fade = delay+0.39
+        }
+        CatalogMotion.fadeIn(target, delay: fade-0.06, duration: 0.15)
+        UIView.animate(withDuration: 0.17, delay: fade, options: [.allowUserInteraction,.curveEaseOut], animations: {
+            copy.alpha = 0
+        }, completion: { _ in copy.removeFromSuperview() })
+        return true
+    }
+
+    func finish(duration: Double) {
+        let mask = CAShapeLayer()
+        mask.fillRule = .evenOdd
+        mask.path = self.cutouts.cgPath
+        self.backdrop.layer.mask = mask
+        CatalogMotion.dissolve(self.backdrop, duration: duration)
+        DispatchQueue.main.asyncAfter(deadline: .now()+1.3) { [weak self] in self?.removeFromSuperview() }
     }
 }

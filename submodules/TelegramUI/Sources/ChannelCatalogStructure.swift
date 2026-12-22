@@ -227,6 +227,7 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
     private lazy var hold = UILongPressGestureRecognizer(target: self, action: #selector(self.holdBlock(_:)))
     private lazy var handle = UILongPressGestureRecognizer(target: self, action: #selector(self.holdBlock(_:)))
     private weak var heroPreview: CatalogBanner?
+    private weak var sectionPreviews: UIStackView?
     private weak var recentCount: UILabel?
     private var presentedOnce = false
     private var displayedBoard: CatalogBoard { self.pendingOrder ?? self.session.draft }
@@ -380,14 +381,13 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         }
     }
 
-    func publicationFeedback(in host: ChannelCatalogView, completion: @escaping (CGRect?) -> Void) {
-        guard CatalogMotion.enabled, self.view.window != nil else { completion(nil); return }
-        var origin: CGRect?
-        if let banner = self.heroPreview, banner.window != nil,
-           self.table.bounds.intersects(banner.convert(banner.bounds, to: self.table)) {
-            origin = banner.convert(banner.bounds, to: host)
+    func publicationFeedback(in host: ChannelCatalogView, completion: @escaping () -> Void) {
+        guard CatalogMotion.enabled, self.view.window != nil,
+              let navigation = self.navigationController, let presenter = navigation.presentingViewController else {
+            completion()
+            return
         }
-        self.navigationController?.view.isUserInteractionEnabled = false
+        navigation.view.isUserInteractionEnabled = false
         let circle = UIView(frame: self.primary.frame)
         circle.layer.cornerRadius = circle.bounds.height/2
         circle.backgroundColor = self.tone
@@ -415,21 +415,30 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         draw.toValue = 1
         draw.beginTime = check.convertTime(CACurrentMediaTime(), from: nil)+0.29
         draw.fillMode = .backwards
-        draw.duration = 0.25
+        draw.duration = 0.21
         draw.timingFunction = CAMediaTimingFunction(name: .easeOut)
         check.add(draw, forKey: "publish")
         UIView.animate(withDuration: 0.13) { self.primary.alpha = 0; self.hint.alpha = 0 }
         UIView.animate(withDuration: 0.51, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
                        options: [.beginFromCurrentState], animations: {
             circle.bounds.size.width = radius*2
-        }, completion: { _ in
+        }, completion: { [weak self, weak host, weak navigation, weak presenter] _ in
+            guard let self, let host, let navigation, let presenter,
+                  navigation.presentingViewController === presenter, self.view.window != nil else {
+                completion()
+                return
+            }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            UIView.animate(withDuration: 0.21, delay: 0.06, options: [.curveEaseIn], animations: {
-                circle.alpha = 0
-                mark.alpha = 0
-                self.table.alpha = 0
-                self.navigationController?.navigationBar.alpha = 0
-            }, completion: { _ in completion(origin) })
+            // Hand the last editor frame to the view underneath before removing the modal.
+            if let snapshot = navigation.view.snapshotView(afterScreenUpdates: false) {
+                func visible(_ view: UIView) -> Bool {
+                    view.window != nil && self.table.bounds.contains(view.convert(view.bounds, to: self.table))
+                }
+                let hero = self.heroPreview.flatMap { visible($0) ? $0 : nil }
+                let tiles = self.sectionPreviews?.arrangedSubviews.filter(visible) ?? []
+                host.revealPublication(in: presenter.view, snapshot: snapshot, banner: hero, tiles: tiles)
+            }
+            completion()
         })
     }
 
@@ -757,6 +766,7 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
             let row = UIStackView()
             row.distribution = .fillEqually
             row.spacing = 7
+            self.sectionPreviews = row
             for (i, section) in self.session.draft.sections.prefix(4).enumerated() {
                 row.addArrangedSubview(CatalogTile(section, index: i, ru: self.ru, color: self.ink, small: true))
             }

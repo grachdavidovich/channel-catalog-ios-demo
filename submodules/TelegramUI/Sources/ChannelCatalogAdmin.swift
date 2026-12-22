@@ -217,17 +217,18 @@ final class CatalogAdminSession {
             var next = self.document
             next.published = next.draft
             guard self.store(next) else { return }
-            let finish: (CGRect?) -> Void = { [weak self] banner in
+            self.host?.preparePublication(next.draft, posts: self.posts)
+            let finish: () -> Void = { [weak self] in
                 guard let self, !self.closed else { return }
                 self.close(animated: false) { [weak host = self.host] in
-                    host?.revealPublished(next.draft, from: banner)
                     host?.didPublish?()
+                    host?.updateAccess()
                 }
             }
             if let dashboard = self.navigation?.topViewController as? CatalogStructureController, let host = self.host {
                 dashboard.publicationFeedback(in: host, completion: finish)
             } else {
-                finish(nil)
+                finish()
             }
         }
     }

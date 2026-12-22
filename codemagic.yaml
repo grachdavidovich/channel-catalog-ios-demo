@@ -9,12 +9,18 @@ workflows:
     scripts:
       - name: Catalog gestures
         script: |
-          set -o pipefail
+          set -eo pipefail
+          device=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for os, group in devices.items() if "iOS-26-4" in os for d in group if d["name"] == "iPhone 17 Pro"))
+          ')
+          xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
           trap 'xcrun xcresulttool export attachments --path Result.xcresult --output-path Shots || true' EXIT
           xcodebuild test -project ChannelCatalogDemo.xcodeproj -scheme ChannelCatalogDemo \
-            -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.4' \
+            -configuration Debug -sdk iphonesimulator -destination "id=$device" -destination-timeout 12 \
             -parallel-testing-enabled NO -resultBundlePath Result.xcresult \
-            -only-testing:CatalogUITests 2>&1 | awk '/CATQA|error:|failed|SUCCEEDED|Test Case|Executed [0-9]|Testing started|Test Suite|TEST FAILED|Test session/ {print;fflush()}'
+            -only-testing:CatalogUITests 2>&1 | awk '/CATQA|error:|failed|SUCCEEDED|Test Case|Executed [0-9]|Testing started|Test Suite|TEST FAILED|Test session|destination|iPhone 17 Pro|not available|not installed|ineligible|Ineligible/ {print;fflush()}'
     artifacts:
       - Shots/*.png
       - Shots/*.jpg

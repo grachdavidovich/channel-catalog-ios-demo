@@ -40,11 +40,11 @@
             productRefGroup = CA7A10D00000000000000005;
             projectDirPath = "";
             projectRoot = "";
-            targets = (CA7A10D00000000000000006,);
+            targets = (CA7A10D00000000000000006, CA7A10D00000000000000101,);
         };
         CA7A10D00000000000000002 = {
             isa = PBXGroup;
-            children = (CA7A10D00000000000000003, CA7A10D00000000000000004, CA7A10D00000000000000005,);
+            children = (CA7A10D00000000000000003, CA7A10D00000000000000004, CA7A10D00000000000000005, CA7A10D00000000000000102,);
             sourceTree = "<group>";
         };
         CA7A10D00000000000000003 /* Demo */ = {
@@ -68,7 +68,32 @@
             path = "submodules/TelegramUI/Sources";
             sourceTree = "<group>";
         };
-        CA7A10D00000000000000005 = {isa = PBXGroup; children = (CA7A10D00000000000000009,); name = Products; sourceTree = "<group>"; };
+        CA7A10D00000000000000005 = {isa = PBXGroup; children = (CA7A10D00000000000000009,CA7A10D00000000000000103,); name = Products; sourceTree = "<group>"; };
+        CA7A10D00000000000000101 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = CA7A10D00000000000000106;
+            buildPhases = (CA7A10D00000000000000105,);
+            buildRules = ();
+            dependencies = (CA7A10D00000000000000108,);
+            name = CatalogUITests;
+            productName = CatalogUITests;
+            productReference = CA7A10D00000000000000103;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
+        CA7A10D00000000000000102 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogUITests.swift; sourceTree = "<group>"; };
+        CA7A10D00000000000000103 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CatalogUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        CA7A10D00000000000000104 = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000102; };
+        CA7A10D00000000000000105 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CA7A10D00000000000000104,); runOnlyForDeploymentPostprocessing = 0; };
+        CA7A10D00000000000000106 = {isa = XCConfigurationList; buildConfigurations = (CA7A10D00000000000000107,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+        CA7A10D00000000000000107 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+            GENERATE_INFOPLIST_FILE = YES;
+            PRODUCT_BUNDLE_IDENTIFIER = org.channelcatalog.designers.demo.uitests;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            TARGETED_DEVICE_FAMILY = 1;
+            TEST_TARGET_NAME = ChannelCatalogDemo;
+        }; };
+        CA7A10D00000000000000108 = {isa = PBXTargetDependency; target = CA7A10D00000000000000006; targetProxy = CA7A10D00000000000000109; };
+        CA7A10D00000000000000109 = {isa = PBXContainerItemProxy; containerPortal = CA7A10D00000000000000001; proxyType = 1; remoteGlobalIDString = CA7A10D00000000000000006; remoteInfo = ChannelCatalogDemo; };
 
         CA7A10D00000000000000006 /* ChannelCatalogDemo */ = {
             isa = PBXNativeTarget;

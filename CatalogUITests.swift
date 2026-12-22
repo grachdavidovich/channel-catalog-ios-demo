@@ -72,29 +72,31 @@ final class CatalogUITests: XCTestCase {
         mark("admin-drag")
         at(a.midX,a.midY).press(forDuration: 0.57, thenDragTo: at(b.midX,b.minY+17), withVelocity: XCUIGestureVelocity(rawValue: 180), thenHoldForDuration: 0.16)
         let after = cells.element(boundBy: 1).label
-        let row = cells.element(boundBy: after == "Свежие" ? 1 : 2).frame
-        mark("admin-sheet \(after)")
-        at(row.midX,row.midY).tap()
-        let plus = app.buttons["На один больше"]
-        let sheet = plus.waitForExistence(timeout: 4)
-        if sheet {
-            mark("admin-plus1")
-            plus.tap()
-            mark("admin-plus2")
-            plus.tap()
-            mark("admin-save")
-            app.buttons["Сохранить"].tap()
+        if !transitionsOnly {
+            let row = cells.element(boundBy: after == "Свежие" ? 1 : 2).frame
+            mark("admin-sheet \(after)")
+            at(row.midX,row.midY).tap()
+            let plus = app.buttons["На один больше"]
+            let sheet = plus.waitForExistence(timeout: 4)
+            if sheet {
+                mark("admin-plus1")
+                plus.tap()
+                mark("admin-plus2")
+                plus.tap()
+                mark("admin-save")
+                app.buttons["Сохранить"].tap()
+            }
+            XCTAssertTrue(sheet)
         }
-        if publish.isHittable {
-            mark("admin-publish")
-            publish.tap()
-        }
-        _ = chats.waitForExistence(timeout: 5)
+        guard publish.isHittable else { XCTFail("No publish action"); return }
+        mark("admin-publish")
+        publish.tap()
+        XCTAssertTrue(chats.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 2.0)
         mark("admin-end")
         XCTAssertFalse(pencil.exists)
-        XCTAssertTrue(sheet)
         XCTAssertEqual(after,"Свежие")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "12 постов")).firstMatch.exists)
+        let count = transitionsOnly ? "10 постов" : "12 постов"
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", count)).firstMatch.exists)
     }
 }

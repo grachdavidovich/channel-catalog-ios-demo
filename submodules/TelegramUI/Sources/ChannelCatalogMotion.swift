@@ -220,20 +220,41 @@ final class CatalogHandoff: UIView {
         let a = source.convert(source.bounds, to: self)
         let b = target.convert(target.bounds, to: self)
         guard a.intersects(self.bounds), b.intersects(self.bounds), !a.isEmpty, !b.isEmpty else { return false }
-        guard let copy = CatalogMotion.copyMedia(source) else { return false }
+        let copy: UIView
+        if recentIndex == nil {
+            // The editor and catalog use different type sizes. Move the final
+            // layout as one surface so its labels never crossfade with the editor.
+            target.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: target.bounds).image { context in
+                target.layer.render(in: context.cgContext)
+            }
+            copy = UIImageView(image: image)
+        } else {
+            guard let media = CatalogMotion.copyMedia(source) else { return false }
+            copy = media
+        }
         self.cutouts.append(UIBezierPath(roundedRect: a, cornerRadius: source.layer.cornerRadius))
         copy.clipsToBounds = true
         copy.layer.cornerRadius = target.layer.cornerRadius
         copy.frame = b
         self.addSubview(copy)
-        let fade: Double
-        if let index = recentIndex {
-            CatalogMotion.land(copy, from: a, index: index)
-            fade = 0.73 + Double(index)*0.085
-        } else {
-            CatalogMotion.move(copy, from: a, duration: 0.66, delay: delay)
-            fade = delay+0.39
+        guard let index = recentIndex else {
+            let duration = 0.66
+            CatalogMotion.move(copy, from: a, duration: duration, delay: delay)
+            // Both holds expire in the same compositor frame, including a staggered start.
+            let hold = CABasicAnimation(keyPath: "opacity")
+            hold.duration = delay + duration
+            hold.fromValue = 0
+            hold.toValue = 0
+            target.layer.add(hold, forKey: "catalog.opacity")
+            copy.alpha = 0
+            hold.fromValue = 1
+            hold.toValue = 1
+            copy.layer.add(hold, forKey: "catalog.opacity")
+            return true
         }
+        CatalogMotion.land(copy, from: a, index: index)
+        let fade = 0.73 + Double(index)*0.085
         CatalogMotion.fadeIn(target, delay: fade-0.06, duration: 0.15)
         UIView.animate(withDuration: 0.17, delay: fade, options: [.allowUserInteraction,.curveEaseOut], animations: {
             copy.alpha = 0

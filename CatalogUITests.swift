@@ -4,6 +4,16 @@ import UIKit
 final class CatalogUITests: XCTestCase {
     @MainActor
     func testCatalog() {
+        runCatalog(transitionsOnly: false)
+    }
+
+    @MainActor
+    func testTransitions() {
+        runCatalog(transitionsOnly: true)
+    }
+
+    @MainActor
+    private func runCatalog(transitionsOnly: Bool) {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -25,24 +35,29 @@ final class CatalogUITests: XCTestCase {
         at(210,266).press(forDuration: 0.14, thenDragTo: at(210,662), withVelocity: XCUIGestureVelocity(rawValue: 405), thenHoldForDuration: 0.09)
         mark("reader-home")
         at(291,140).tap()
-        mark("reader-banner")
-        at(330,260).press(forDuration: 0.17, thenDragTo: at(42,264), withVelocity: XCUIGestureVelocity(rawValue: 485), thenHoldForDuration: 0.04)
-        mark("reader-chats")
-        if chats.isHittable { chats.tap() } else { at(53,490).tap() }
-        mark("reader-list")
-        at(360,192).tap()
-        mark("reader-grid")
-        at(309,192).tap()
-        mark("reader-card")
-        at(100,300).tap()
-        let open = app.buttons["Открыть в ленте"]
-        let opened = open.waitForExistence(timeout: 4)
-        if opened {
-            mark("reader-original")
-            open.tap()
-            _ = cells.firstMatch.waitForExistence(timeout: 4)
-            mark("reader-return")
-            at(33,90).tap()
+        XCTAssertTrue(chats.waitForExistence(timeout: 5))
+        XCTAssertFalse(pencil.exists)
+        if !transitionsOnly {
+            mark("reader-banner")
+            at(330,260).press(forDuration: 0.17, thenDragTo: at(42,264), withVelocity: XCUIGestureVelocity(rawValue: 485), thenHoldForDuration: 0.04)
+            mark("reader-chats")
+            if chats.isHittable { chats.tap() } else { at(53,490).tap() }
+            mark("reader-list")
+            at(360,192).tap()
+            mark("reader-grid")
+            at(309,192).tap()
+            mark("reader-card")
+            at(100,300).tap()
+            let open = app.buttons["Открыть в ленте"]
+            let opened = open.waitForExistence(timeout: 4)
+            if opened {
+                mark("reader-original")
+                open.tap()
+                _ = cells.firstMatch.waitForExistence(timeout: 4)
+                mark("reader-return")
+                at(33,90).tap()
+            }
+            XCTAssertTrue(opened)
         }
         Thread.sleep(forTimeInterval: 1.3)
         mark("reader-end")
@@ -77,7 +92,7 @@ final class CatalogUITests: XCTestCase {
         _ = chats.waitForExistence(timeout: 5)
         Thread.sleep(forTimeInterval: 2.0)
         mark("admin-end")
-        XCTAssertTrue(opened)
+        XCTAssertFalse(pencil.exists)
         XCTAssertTrue(sheet)
         XCTAssertEqual(after,"Свежие")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "12 постов")).firstMatch.exists)

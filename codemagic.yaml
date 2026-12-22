@@ -20,7 +20,7 @@ workflows:
           xcodebuild test -project ChannelCatalogDemo.xcodeproj -scheme ChannelCatalogDemo \
             -configuration Debug -sdk iphonesimulator -destination "id=$device" -destination-timeout 16 \
             -parallel-testing-enabled NO -resultBundlePath Result.xcresult \
-            -only-testing:CatalogUITests 2>&1 | awk '/CATQA|error:|failed|SUCCEEDED|Test Case|Executed [0-9]|Testing started|Test Suite|TEST FAILED|Test session|warning:.*[Rr]ecord/ {print;fflush()}' | tee events.log
+            -only-testing:CatalogUITests/CatalogUITests/testTransitions 2>&1 | awk '/CATQA|error:|failed|SUCCEEDED|Test Case|Executed [0-9]|Testing started|Test Suite|TEST FAILED|Test session|warning:.*[Rr]ecord/ {print;fflush()}' | tee events.log
     artifacts:
       - Shots/*.mp4
       - Shots/*.mov

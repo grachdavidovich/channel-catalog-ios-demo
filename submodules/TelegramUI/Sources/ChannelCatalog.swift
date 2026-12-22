@@ -7,163 +7,387 @@ private func catalogColor(_ rgb: UInt32) -> UIColor {
             blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
 
+private func catalogArt(_ name: String) -> UIImage? {
+    let file = "ChannelCatalog-" + name
+    return UIImage(named: "Media/" + file) ?? UIImage(named: file) ?? UIImage(named: "Resources/" + file)
+}
+
+func catalogIllustration(_ symbol: String) -> UIImage? {
+    let names = ["⏰":"alarm_clock", "⏳":"hourglass_not_done", "🎙️":"studio_microphone",
+                 "🎉":"party_popper", "🪄":"magic_wand", "💬":"speech_balloon", "📸":"camera_with_flash",
+                 "😎":"smiling_face_with_sunglasses", "🎁":"wrapped_gift", "💰":"money_bag", "📂":"open_file_folder"]
+    return names[symbol].flatMap(catalogArt)
+}
+
+func catalogPostCount(_ count: Int, ru: Bool) -> String {
+    let unit: String
+    if !ru { unit = count == 1 ? "post" : "posts" }
+    else if (11...14).contains(count % 100) { unit = "постов" }
+    else if count % 10 == 1 { unit = "пост" }
+    else { unit = (2...4).contains(count % 10) ? "поста" : "постов" }
+    return "\(count) " + unit
+}
+
+func catalogIcon(_ name: String, _ size: CGFloat, weight: UIFont.Weight = .regular) -> UIImage? {
+    if #available(iOS 13.0, *) {
+        let config = UIImage.SymbolConfiguration(pointSize: size, weight: weight == .regular ? .regular : .semibold)
+        return UIImage(systemName: name, withConfiguration: config)
+    }
+    return nil
+}
+
+func catalogMetrics(_ post: CatalogPost, color: UIColor, ru: Bool, size: CGFloat = 11) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: "")
+    for (name, value) in [("eye.fill", post.views), ("heart.fill", post.likes)] {
+        guard let value else { continue }
+        if result.length > 0 { result.append(NSAttributedString(string: "   ")) }
+        if #available(iOS 13.0, *), let icon = catalogIcon(name, size - 1) {
+            let item = NSTextAttachment()
+            item.image = icon.withTintColor(color, renderingMode: .alwaysOriginal)
+            item.bounds = CGRect(x: 0, y: -1, width: icon.size.width, height: icon.size.height)
+            result.append(NSAttributedString(attachment: item))
+        } else {
+            result.append(NSAttributedString(string: name == "eye.fill" ? "◉" : "♥"))
+        }
+        var text = String(value)
+        if value >= 1000 {
+            let short = String(format: "%.2f", Double(value) / 1000)
+                .replacingOccurrences(of: "\\.?0+$", with: "", options: .regularExpression)
+            text = ru ? short.replacingOccurrences(of: ".", with: ",") + " тыс." : short + "K"
+        }
+        result.append(NSAttributedString(string: " " + text))
+    }
+    if result.length == 0 { result.append(NSAttributedString(string: post.caption)) }
+    result.addAttributes([.font: UIFont.systemFont(ofSize: size), .foregroundColor: color],
+                         range: NSRange(location: 0, length: result.length))
+    return result
+}
+
+final class CatalogStamp: UILabel {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        self.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        self.textColor = .white
+        self.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        self.textAlignment = .center
+        self.layer.cornerRadius = 9
+        self.clipsToBounds = true
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    func display(_ time: String?, play: Bool = false) {
+        self.isHidden = time == nil
+        self.text = time.map { (play ? "▶ " : "") + $0 }
+    }
+}
+
+final class CatalogTile: UIButton {
+    private let panel = UIView()
+    private let gradient = CAGradientLayer()
+    private let art = UIImageView()
+    private let symbol = UILabel()
+    private let name = UILabel()
+    private let dots = CAShapeLayer()
+    private let small: Bool
+
+    init(_ group: CatalogSection, index: Int, ru: Bool, color: UIColor, small: Bool = false) {
+        self.small = small
+        super.init(frame: .zero)
+        self.tag = index
+        let pairs: [(UInt32, UInt32)] = [(0xddedff,0x97cffa), (0xf1e6ff,0xd5bfff), (0xfff1c3,0xffd197),
+                                        (0xffe9ed,0xffb3c6), (0xd8f5ee,0x9fe5da), (0xffefd7,0xf6cb8f)]
+        let pair = pairs[index % pairs.count]
+        self.gradient.colors = [catalogColor(pair.0).cgColor, catalogColor(pair.1).cgColor]
+        self.gradient.startPoint = .zero
+        self.gradient.endPoint = CGPoint(x: 1, y: 1)
+        self.panel.layer.addSublayer(self.gradient)
+        self.panel.clipsToBounds = true
+        self.art.image = catalogIllustration(group.symbol)
+        self.art.contentMode = .scaleAspectFit
+        self.symbol.text = self.art.image == nil ? group.symbol : nil
+        self.symbol.textAlignment = .center
+        self.name.text = group.title(ru)
+        self.name.textAlignment = .center
+        self.name.font = .systemFont(ofSize: small ? 11 : 13, weight: .medium)
+        self.name.textColor = color
+        self.name.adjustsFontSizeToFitWidth = true
+        self.name.minimumScaleFactor = 0.74
+        self.accessibilityLabel = self.name.text
+        for child in [self.panel,self.art,self.symbol,self.name] as [UIView] {
+            child.isUserInteractionEnabled = false
+            self.addSubview(child)
+        }
+        if group.symbol == "💬", self.art.image != nil {
+            self.dots.fillColor = catalogColor(0x6298d4).cgColor
+            self.art.layer.addSublayer(self.dots)
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+    override var isHighlighted: Bool { didSet { self.alpha = self.isHighlighted ? 0.65 : 1 } }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = self.bounds.width, h = max(0, self.bounds.height - (self.small ? 21 : 26))
+        self.panel.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        self.panel.layer.cornerRadius = min(19, h*0.31)
+        let side = min(w, h)*0.81
+        self.art.frame = CGRect(x: (w-side)/2, y: (h-side)/2, width: side, height: side)
+        self.symbol.frame = self.panel.frame
+        self.symbol.font = .systemFont(ofSize: max(1, side*0.76))
+        self.name.frame = CGRect(x: 0, y: h+4, width: w, height: self.small ? 16 : 20)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.gradient.frame = self.panel.bounds
+        if self.dots.superlayer != nil {
+            let p = UIBezierPath()
+            for offset in [-0.145, 0, 0.145] as [CGFloat] {
+                p.append(UIBezierPath(ovalIn: CGRect(x: side*(0.454+offset), y: side*0.412, width: side*0.092, height: side*0.092)))
+            }
+            self.dots.path = p.cgPath
+        }
+        CATransaction.commit()
+    }
+}
+
 final class CatalogPostButton: UIControl {
     let id: Int32
     private let picture = CatalogThumbnail(frame: .zero)
     private let custom = UIImageView()
     private let title = UILabel()
+    private let detail = UILabel()
     private let caption = UILabel()
     private let fallback = UILabel()
+    private let stamp = CatalogStamp(frame: .zero)
+    private let chevron = UIImageView(image: catalogIcon("chevron.right", 13, weight: .semibold))
+    private let divider = UIView()
+    private let duration: String?
+    private let recent: Bool
     var compact = false
 
-    init(post: CatalogPost, source: CatalogSource, theme: CatalogTheme) {
+    init(post: CatalogPost, source: CatalogSource, theme: CatalogTheme, recent: Bool = false, ru: Bool = true) {
+        self.recent = recent
         self.id = post.id
+        self.duration = post.canPreview ? post.duration : nil
         super.init(frame: .zero)
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
         self.accessibilityLabel = post.headline + ", " + post.caption
+        let colors = theme.list
         self.picture.clipsToBounds = true
-        self.picture.layer.cornerRadius = 14.0
-        self.picture.backgroundColor = theme.list.mediaPlaceholderColor
-        self.title.font = .systemFont(ofSize: 15.0, weight: .semibold)
-        self.title.textColor = theme.list.itemPrimaryTextColor
+        self.picture.layer.cornerRadius = 15
+        self.picture.backgroundColor = colors.mediaPlaceholderColor
+        self.title.font = .systemFont(ofSize: 14.5, weight: .semibold)
+        self.title.textColor = colors.itemPrimaryTextColor
         self.title.text = post.headline
-        self.caption.font = .systemFont(ofSize: 12.0)
-        self.caption.textColor = theme.list.itemSecondaryTextColor
-        self.caption.text = post.style.detail.isEmpty ? post.caption : post.style.detail
-        self.fallback.font = .systemFont(ofSize: 28.0)
+        self.title.adjustsFontSizeToFitWidth = true
+        self.title.minimumScaleFactor = 0.82
+        self.detail.textColor = colors.itemSecondaryTextColor
+        self.detail.font = .systemFont(ofSize: 12.5)
+        self.detail.text = post.subtitle
+        self.caption.textColor = colors.itemSecondaryTextColor
+        self.caption.font = .systemFont(ofSize: 11.5)
+        self.caption.adjustsFontSizeToFitWidth = true
+        self.caption.minimumScaleFactor = 0.8
+        if recent {
+            let date = post.caption.components(separatedBy: "   ·   ").first ?? post.caption
+            self.caption.text = [date,post.author].compactMap { $0 }.joined(separator: "  ·  ")
+        } else {
+            self.caption.attributedText = catalogMetrics(post, color: colors.itemSecondaryTextColor, ru: ru)
+        }
+        self.chevron.tintColor = colors.itemSecondaryTextColor.withAlphaComponent(0.6)
+        self.divider.backgroundColor = colors.itemPlainSeparatorColor
+        self.fallback.font = .systemFont(ofSize: 28)
         self.fallback.textAlignment = .center
         self.fallback.text = post.canPreview ? "📄" : "🔒"
         self.custom.clipsToBounds = true
-        self.custom.layer.cornerRadius = 14.0
+        self.custom.layer.cornerRadius = 15
         self.custom.contentMode = .scaleAspectFill
-        let subviews: [UIView] = [self.picture, self.custom, self.fallback, self.title, self.caption]
-        for view in subviews {
-            view.isUserInteractionEnabled = false
-            self.addSubview(view)
+        for child in [self.picture, self.custom, self.fallback, self.title, self.detail, self.caption,
+                      self.stamp, self.chevron, self.divider] as [UIView] {
+            child.isUserInteractionEnabled = false
+            self.addSubview(child)
         }
         if post.canPreview, let data = post.style.photo, let image = UIImage(data: data) {
             self.custom.image = image
-        } else if post.canPreview && !post.style.symbol.isEmpty {
+            self.fallback.isHidden = true
+        } else if post.canPreview && !post.style.symbol.isEmpty &&
+                  (!source.sample || CatalogBoard.designerSymbols[String(post.id)] != post.style.symbol) {
+            self.picture.backgroundColor = colors.itemAccentColor.withAlphaComponent(0.10)
+            self.custom.contentMode = .scaleAspectFit
+            self.custom.image = catalogIllustration(post.style.symbol)
+            self.fallback.isHidden = self.custom.image != nil
             self.fallback.text = post.style.symbol
-            self.picture.backgroundColor = theme.list.itemAccentColor.withAlphaComponent(0.13)
         } else if post.canPreview {
             self.fallback.isHidden = self.picture.load(post, source: source)
+            if !post.style.symbol.isEmpty { self.fallback.text = post.style.symbol }
         }
-        if self.custom.image != nil { self.fallback.isHidden = true }
     }
 
     required init?(coder: NSCoder) { return nil }
-
-    override var isHighlighted: Bool {
-        didSet {
-            self.alpha = self.isHighlighted ? 0.66 : 1.0
-        }
-    }
+    override var isHighlighted: Bool { didSet { self.alpha = self.isHighlighted ? 0.66 : 1 } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = self.bounds.width
-        let h = self.bounds.height
-        guard w > 0.0, h > 0.0 else { return }
-        let size = self.compact ? CGSize(width: 72.0, height: 72.0) : CGSize(width: w, height: max(1.0, h - 49.0))
-        self.picture.frame = CGRect(x: 0.0, y: self.compact ? 6.0 : 0.0, width: size.width, height: size.height)
+        let w = self.bounds.width, h = self.bounds.height
+        guard w > 0, h > 0 else { return }
+        let side = max(1, min(72, h-12))
+        self.picture.frame = self.compact ? CGRect(x: 0, y: (h-side)/2, width: side, height: side)
+            : CGRect(x: 0, y: 0, width: w, height: max(1,h-49))
         self.fallback.frame = self.picture.frame
-        self.custom.frame = self.picture.frame
-        self.title.numberOfLines = self.compact ? 2 : 1
-        let x: CGFloat = self.compact ? 85.0 : 0.0
-        self.title.frame = CGRect(x: x, y: self.compact ? 10.0 : size.height + 5.0, width: max(0.0, w - x), height: self.compact ? 40.0 : 21.0)
-        self.caption.frame = CGRect(x: x, y: self.compact ? 53.0 : size.height + 27.0, width: max(0.0, w - x), height: 16.0)
+        let inset = self.custom.contentMode == .scaleAspectFit ? min(self.picture.frame.width,self.picture.frame.height)*0.12 : 0
+        self.custom.frame = self.picture.frame.insetBy(dx: inset, dy: inset)
+        self.stamp.display(self.duration, play: !self.compact && !self.recent)
+        let badge = self.stamp.intrinsicContentSize.width + 10
+        self.stamp.frame = CGRect(x: self.picture.frame.maxX-badge-5, y: self.picture.frame.maxY-23, width: badge, height: 18)
+        let x = self.compact ? side+12 : 0
+        let y = self.compact ? (h-61)/2 : self.picture.frame.maxY+5
+        let textWidth = max(0, w-x-(self.compact ? 20 : 0))
+        self.title.frame = CGRect(x: x, y: y, width: textWidth, height: 20)
+        self.detail.isHidden = !self.compact
+        self.detail.frame = CGRect(x: x, y: y+22, width: textWidth, height: 17)
+        self.caption.frame = CGRect(x: x, y: y+(self.compact ? 43 : 22), width: textWidth, height: 16)
+        self.chevron.isHidden = !self.compact
+        self.chevron.frame = CGRect(x: w-11, y: (h-14)/2, width: 9, height: 14)
+        self.divider.isHidden = !self.compact
+        self.divider.frame = CGRect(x: x, y: h-0.5, width: max(0,w-x), height: 0.5)
     }
 }
 
 final class CatalogBanner: UIControl {
     private(set) var postId: Int32?
     private let gradient = CAGradientLayer()
+    private let rings = CAShapeLayer()
     private let title = UILabel()
     private let detail = UILabel()
     private let action = UILabel()
     private let illustration = UILabel()
     private let picture = UIImageView()
-    private var original: CatalogPostButton?
+    private let original = CatalogThumbnail(frame: .zero)
+    private let accents = [UIImageView(), UIImageView(), UIImageView()]
+    private let stars = CAShapeLayer()
+    private let custom: Bool
 
     init(post: CatalogPost?, card: CatalogCard, ru: Bool, title fallback: String, source: CatalogSource, theme: CatalogTheme) {
         self.postId = post?.id
+        let photo = post?.canPreview == false ? nil : card.photo.flatMap { UIImage(data: $0) }
+        self.custom = photo != nil || card.symbol.isEmpty
         super.init(frame: .zero)
-        let style: (String, UIColor, UIColor)
+        let palette: [UInt32]
         switch card.symbol {
-        case "🎙️": style = ("🎙️", catalogColor(0x005a70), catalogColor(0x39b6a1))
-        case "🎉": style = ("🎉", catalogColor(0xb02259), catalogColor(0xf18a7e))
-        case "🪄", "⏳": style = (card.symbol, catalogColor(0x403494), catalogColor(0x9b85fa))
-        default: style = (card.symbol.isEmpty ? "📄" : card.symbol, catalogColor(0x1343a6), catalogColor(0x38aff4))
+        case "🎙️": palette = [0x005a70,0x018385,0x55cab7]
+        case "🎉": palette = [0xb02259,0xe04473,0xf18a7e]
+        case "🪄", "⏳": palette = [0x403494,0x7355dc,0x9b85fa]
+        default: palette = [0x123ca1,0x1265db,0x45bffa]
         }
-        self.gradient.colors = [style.1.cgColor, style.2.cgColor]
-        self.gradient.startPoint = CGPoint(x: 0.0, y: 0.0)
-        self.gradient.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.gradient.colors = palette.map { catalogColor($0).cgColor }
+        self.gradient.startPoint = CGPoint(x: 0.045, y: 0)
+        self.gradient.endPoint = CGPoint(x: 0.93, y: 1)
         self.layer.addSublayer(self.gradient)
+        self.rings.strokeColor = UIColor.white.withAlphaComponent(0.20).cgColor
+        self.rings.fillColor = nil
+        self.rings.lineWidth = 0.75
+        self.stars.fillColor = UIColor.white.withAlphaComponent(0.9).cgColor
+        self.layer.addSublayer(self.rings)
+        self.layer.addSublayer(self.stars)
         self.clipsToBounds = true
-        self.layer.cornerRadius = 22.0
-        self.title.text = card.title.isEmpty ? (post?.title ?? fallback) : card.title
-        self.detail.text = card.detail
-        self.detail.numberOfLines = 2
-        self.detail.font = .systemFont(ofSize: 13.0)
-        self.detail.textColor = .white
-        self.picture.clipsToBounds = true
-        self.picture.layer.cornerRadius = 16.0
-        self.picture.contentMode = .scaleAspectFill
-        if post?.canPreview != false, let data = card.photo {
-            self.picture.image = UIImage(data: data)
-        } else if card.symbol.isEmpty, let post {
-            var raw = post
-            raw.style = CatalogCard()
-            let preview = CatalogPostButton(post: raw, source: source, theme: theme)
-            preview.clipsToBounds = true
-            preview.isUserInteractionEnabled = false
-            self.picture.addSubview(preview)
-            self.original = preview
+        self.layer.cornerRadius = 22
+        let alarm = card.symbol == "⏰"
+        for (i, accent) in self.accents.enumerated() {
+            accent.image = catalogArt(alarm ? "ice" : "sparkles")
+            accent.isHidden = self.custom || (i == 2 && !alarm)
+            accent.contentMode = .scaleAspectFit
+            self.addSubview(accent)
         }
-        self.addSubview(self.picture)
-        self.title.font = .systemFont(ofSize: 23.0, weight: .bold)
-        self.title.textColor = .white
-        self.title.numberOfLines = 3
-        self.title.adjustsFontSizeToFitWidth = true
-        self.title.minimumScaleFactor = 0.72
-        self.illustration.text = self.picture.image == nil && self.original == nil ? style.0 : nil
+        self.picture.image = photo ?? catalogIllustration(card.symbol)
+        self.picture.contentMode = self.custom ? .scaleAspectFill : .scaleAspectFit
+        self.picture.clipsToBounds = self.custom
+        self.picture.layer.cornerRadius = self.custom ? 17 : 0
+        self.picture.layer.shadowOpacity = 0.15
+        self.picture.layer.shadowRadius = 9
+        self.picture.layer.shadowOffset = CGSize(width: 0, height: 4)
+        self.original.clipsToBounds = true
+        self.original.layer.cornerRadius = 17
+        self.original.isHidden = true
+        if self.picture.image == nil, let post, post.canPreview, card.symbol.isEmpty {
+            self.original.isHidden = !self.original.load(post, source: source)
+        }
+        if self.picture.image == nil && self.original.isHidden {
+            self.illustration.text = card.symbol.isEmpty ? "📄" : card.symbol
+        }
         self.illustration.textAlignment = .center
-        self.illustration.adjustsFontSizeToFitWidth = true
-        self.illustration.minimumScaleFactor = 0.5
-        self.action.text = ru ? "Открыть пост" : "View post"
+        self.title.text = card.title.isEmpty ? (post?.title ?? fallback) : card.title
+        self.title.textColor = .white
+        self.title.numberOfLines = 2
+        self.title.adjustsFontSizeToFitWidth = true
+        self.title.minimumScaleFactor = 0.63
+        self.detail.text = card.detail.isEmpty ? post?.summary : card.detail
+        self.detail.numberOfLines = 2
+        self.detail.adjustsFontSizeToFitWidth = true
+        self.detail.minimumScaleFactor = 0.82
+        self.detail.textColor = .white
         self.action.textAlignment = .center
-        self.action.font = .systemFont(ofSize: 13.0, weight: .semibold)
-        self.action.backgroundColor = .white
-        self.action.textColor = style.1
-        self.action.layer.cornerRadius = 18.0
+        self.action.font = .systemFont(ofSize: 13, weight: .semibold)
+        self.action.adjustsFontSizeToFitWidth = true
+        self.action.backgroundColor = UIColor.white.withAlphaComponent(0.91)
+        self.action.textColor = catalogColor(0x075aba)
         self.action.clipsToBounds = true
-        for label in [self.title, self.detail, self.action, self.illustration] { self.addSubview(label) }
+        if let time = post?.duration, post?.canPreview == true {
+            self.action.text = (ru ? "▶  Смотреть   " : "▶  Watch   ") + time
+        } else {
+            self.action.text = ru ? "Открыть пост" : "View post"
+        }
+        for child in [self.original, self.picture, self.illustration, self.title, self.detail, self.action] as [UIView] {
+            child.isUserInteractionEnabled = false
+            self.addSubview(child)
+        }
         self.isAccessibilityElement = true
         self.accessibilityTraits = .button
         self.accessibilityLabel = self.title.text
+        self.accessibilityHint = self.action.text
     }
 
     required init?(coder: NSCoder) { return nil }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let w = self.bounds.width, h = self.bounds.height
+        guard w > 0, h > 0 else { return }
+        let k = min(w/332, h/184, 1.22)
+        let cx = w*0.756, cy = h*0.53
+        let path = UIBezierPath()
+        for i in 0..<4 {
+            let r = CGFloat(68+i*20)*k
+            path.append(UIBezierPath(ovalIn: CGRect(x: cx-r, y: cy-r, width: 2*r, height: 2*r)))
+        }
+        let stars = UIBezierPath()
+        for (x,y,r) in [(0.525,0.15,4),(0.66,0.08,2),(0.91,0.65,3)] as [(CGFloat,CGFloat,CGFloat)] {
+            let center = CGPoint(x: x*w, y: y*h)
+            stars.move(to: CGPoint(x: center.x, y: center.y-r))
+            for (dx,dy) in [(1,0),(0,1),(-1,0),(0,-1)] as [(CGFloat,CGFloat)] {
+                stars.addQuadCurve(to: CGPoint(x: center.x+dx*r, y: center.y+dy*r), controlPoint: center)
+            }
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.gradient.frame = self.bounds
+        self.rings.path = path.cgPath
+        self.stars.path = stars.cgPath
         CATransaction.commit()
-        let w = self.bounds.width
-        let h = self.bounds.height
-        let extra: CGFloat = self.detail.text?.isEmpty == false ? 38.0 : 0.0
-        self.title.frame = CGRect(x: 17.0, y: 8.0, width: w * 0.58 - 18.0, height: max(24, h - 72.0 - extra))
-        self.detail.frame = CGRect(x: 17.0, y: self.title.frame.maxY, width: self.title.frame.width, height: extra)
-        let side = min(w * 0.35, h - 30.0)
-        self.picture.frame = CGRect(x: w - side - 15.0, y: (h - side) / 2.0, width: side, height: side)
-        self.original?.frame = CGRect(x: 0, y: 0, width: side, height: side + 49.0)
-        self.action.frame = CGRect(x: 17.0, y: h - 53.0, width: 124.0, height: 36.0)
-        self.illustration.font = .systemFont(ofSize: min(112.0, w * 0.32))
-        self.illustration.frame = CGRect(x: w * 0.58, y: 0.0, width: w * 0.41, height: h)
+        self.accents[0].frame = CGRect(x: w-54*k, y: 6*k, width: 44*k, height: 44*k)
+        self.accents[1].frame = CGRect(x: w*0.48, y: h-53*k, width: 50*k, height: 50*k)
+        self.accents[2].frame = CGRect(x: w-34*k, y: h-33*k, width: 29*k, height: 29*k)
+        let side = (self.custom ? 121 : 136)*k
+        self.picture.frame = CGRect(x: cx-side/2, y: cy-side/2, width: side, height: side)
+        self.original.frame = self.picture.frame
+        self.illustration.frame = self.picture.frame
+        self.illustration.font = .systemFont(ofSize: max(1, side*0.75))
+        let x = 15*k, textWidth = w*0.48
+        self.title.font = .systemFont(ofSize: max(1,25*k), weight: .bold)
+        self.title.frame = CGRect(x: x, y: 9*k, width: textWidth, height: 60*k)
+        self.detail.font = .systemFont(ofSize: max(1,13*k))
+        self.detail.frame = CGRect(x: x, y: 72*k, width: textWidth, height: 39*k)
+        self.action.frame = CGRect(x: x, y: h-47*k, width: min(textWidth,130*k), height: 34*k)
+        self.action.layer.cornerRadius = 17*k
     }
 }
 
@@ -200,6 +424,10 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private var collections: [(CatalogSection, UIButton, [CatalogPostButton])] = []
     private let tabs: UISegmentedControl
     private let header = UIView()
+    private let tabLabels = [UIButton(type: .custom), UIButton(type: .custom)]
+    private let all = UIButton(type: .system)
+    private var expanded = false
+    private let recentTitle = UILabel()
     private let body = UIView()
     private let scroll = CatalogScrollView()
     private let hero = CatalogRail()
@@ -226,6 +454,9 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private var loaded = false
     var visibilityChanged: ((Bool) -> Void)?
     var openPost: ((Int32) -> Void)?
+    var videoAction: ((Int32) -> (() -> Void)?)?
+    var originalURL: ((Int32) -> URL?)?
+    private weak var detailSheet: UIViewController?
 
     init(source: CatalogSource, theme: CatalogTheme, russian: Bool, preview: CatalogBoard? = nil) {
         self.source = source
@@ -252,6 +483,24 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.mode.addTarget(self, action: #selector(self.changeMode), for: .valueChanged)
         self.addSubview(self.header)
         self.header.addSubview(self.tabs)
+        for (index, label) in self.tabLabels.enumerated() {
+            label.isUserInteractionEnabled = false
+            label.isAccessibilityElement = false
+            label.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+            label.setTitle(self.tabs.titleForSegment(at: index), for: .normal)
+            if let icon = catalogIcon(index == 0 ? "list.bullet" : "square.grid.2x2.fill", 14, weight: .semibold) {
+                label.setImage(icon, for: .normal)
+                label.imageEdgeInsets.right = 7
+                label.titleEdgeInsets.left = 7
+            }
+            self.header.addSubview(label)
+        }
+        for i in 0...1 {
+            if let image = catalogIcon(i == 0 ? "square.grid.2x2.fill" : "list.bullet", 15, weight: .semibold) {
+                image.accessibilityLabel = self.mode.titleForSegment(at: i)
+                self.mode.setImage(image, forSegmentAt: i)
+            }
+        }
         self.addSubview(self.body)
         self.body.isHidden = true
         self.body.clipsToBounds = true
@@ -278,18 +527,24 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.sectionsTitle.text = russian ? "Разделы" : "Sections"
         self.sectionsTitle.font = .systemFont(ofSize: 20.0, weight: .bold)
         self.sectionsTitle.accessibilityTraits = .header
+        self.all.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        self.all.contentHorizontalAlignment = .right
+        self.all.addTarget(self, action: #selector(self.toggleSections), for: .touchUpInside)
+        self.recentTitle.text = russian ? "Свежие" : "Recent"
+        self.recentTitle.isAccessibilityElement = false
+        self.recentTitle.font = self.sectionsTitle.font
         self.notice.textAlignment = .center
         self.notice.numberOfLines = 0
         self.notice.font = .systemFont(ofSize: 16.0)
-        for button in [self.recentButton, self.back] {
-            button.contentHorizontalAlignment = .left
-            button.titleLabel?.font = .systemFont(ofSize: 19.0, weight: .bold)
-            button.titleLabel?.adjustsFontSizeToFitWidth = true
-        }
+        self.back.contentHorizontalAlignment = .left
+        self.back.titleLabel?.font = .systemFont(ofSize: 23, weight: .bold)
+        self.back.titleLabel?.adjustsFontSizeToFitWidth = true
+        self.recentButton.contentHorizontalAlignment = .right
+        self.recentButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
         self.back.addTarget(self, action: #selector(self.home), for: .touchUpInside)
         self.recentButton.addTarget(self, action: #selector(self.selectRecent), for: .touchUpInside)
         let children: [UIView] = [self.hero, self.pages, self.fresh, self.sectionsTitle, self.sectionRail,
-                                  self.recentButton, self.notice]
+                                  self.recentButton, self.recentTitle, self.all, self.notice]
         for view in children { self.scroll.addSubview(view) }
         self.applyColors()
         if self.preview {
@@ -324,6 +579,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     func displayPublished(_ board: CatalogBoard) {
         self.board = board
         self.section = nil
+        self.expanded = false
         self.heroIndex = 0
         self.hero.contentOffset = .zero
         self.fresh.contentOffset = .zero
@@ -347,6 +603,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         if let section = self.section, !self.preview {
             self.isList = UserDefaults.standard.bool(forKey: self.key + section.id)
             self.mode.selectedSegmentIndex = self.isList ? 1 : 0
+            self.colorMode()
         }
         self.setNeedsLayout()
     }
@@ -372,16 +629,41 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.sectionsTitle.textColor = palette.itemPrimaryTextColor
         self.manage.tintColor = palette.itemAccentColor
         self.notice.textColor = palette.itemSecondaryTextColor
-        self.back.setTitleColor(palette.itemAccentColor, for: .normal)
-        self.recentButton.setTitleColor(palette.itemPrimaryTextColor, for: .normal)
+        self.back.setTitleColor(palette.itemPrimaryTextColor, for: .normal)
+        self.all.tintColor = palette.itemAccentColor
+        self.recentTitle.textColor = palette.itemPrimaryTextColor
+        self.recentButton.setTitleColor(palette.itemAccentColor, for: .normal)
         self.pages.currentPageIndicatorTintColor = palette.itemAccentColor
         self.pages.pageIndicatorTintColor = palette.itemSecondaryTextColor.withAlphaComponent(0.28)
         for control in [self.tabs, self.mode] {
             control.tintColor = palette.itemAccentColor
-            control.setTitleTextAttributes([.foregroundColor: palette.itemPrimaryTextColor], for: .normal)
+            control.clipsToBounds = true
+            control.setTitleTextAttributes([.foregroundColor: control === self.tabs ? UIColor.clear : palette.itemPrimaryTextColor], for: .normal)
+            control.setTitleTextAttributes([.foregroundColor: control === self.tabs ? UIColor.clear : palette.itemAccentColor], for: .selected)
             if #available(iOS 13.0, *) {
-                control.selectedSegmentTintColor = palette.itemAccentColor
-                control.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
+                control.selectedSegmentTintColor = self.theme.overallDarkAppearance ? catalogColor(0x444449) : .white
+            }
+        }
+        self.colorTabs()
+        self.colorMode()
+    }
+
+    private func colorTabs() {
+        for (i, label) in self.tabLabels.enumerated() {
+            let color = i == self.tabs.selectedSegmentIndex ? self.theme.list.itemAccentColor : self.theme.list.itemPrimaryTextColor
+            label.tintColor = color
+            label.setTitleColor(color, for: .normal)
+        }
+    }
+
+    private func colorMode() {
+        if #available(iOS 13.0, *) {
+            for index in 0...1 {
+                guard let icon = self.mode.imageForSegment(at: index) else { continue }
+                let color = index == self.mode.selectedSegmentIndex ? self.theme.list.itemAccentColor : self.theme.list.itemPrimaryTextColor
+                let image = icon.withTintColor(color, renderingMode: .alwaysOriginal)
+                image.accessibilityLabel = icon.accessibilityLabel
+                self.mode.setImage(image, forSegmentAt: index)
             }
         }
     }
@@ -390,12 +672,18 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.displayCatalog(self.tabs.selectedSegmentIndex == 1, animated: true)
     }
 
+    func navigateBack() {
+        if self.showCatalog && self.section != nil { self.home() }
+        else { self.displayCatalog(!self.showCatalog, animated: true) }
+    }
+
     private func displayCatalog(_ visible: Bool, animated: Bool) {
         if visible == self.showCatalog {
             return
         }
         self.showCatalog = visible
         self.tabs.selectedSegmentIndex = visible ? 1 : 0
+        self.colorTabs()
         self.visibilityChanged?(visible)
         let animate = animated && !UIAccessibility.isReduceMotionEnabled
         if visible {
@@ -424,6 +712,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     func detach() {
+        self.detailSheet?.dismiss(animated: false)
         self.editor?.close()
         self.history = nil
         if self.showCatalog {
@@ -438,6 +727,10 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.history = history
         history.observe { [weak self] items, ready in
             guard let self, self.showCatalog else { return }
+            if let sheet = self.detailSheet as? CatalogPostSheet,
+               !items.contains(where: { $0.id == sheet.post.id && $0.canPreview }) {
+                sheet.dismiss(animated: false)
+            }
             self.posts = items.map { item in
                 var post = item
                 post.style = self.board.cards[String(item.id)] ?? CatalogCard()
@@ -453,7 +746,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     private func makeCard(_ post: CatalogPost, parent: UIView) -> CatalogPostButton {
-        let card = CatalogPostButton(post: post, source: self.source, theme: self.theme)
+        let card = CatalogPostButton(post: post, source: self.source, theme: self.theme, recent: parent === self.fresh, ru: self.ru)
         card.addTarget(self, action: #selector(self.selectCard(_:)), for: .touchUpInside)
         parent.addSubview(card)
         return card
@@ -492,27 +785,14 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                 self.pages.currentPage = self.heroIndex
             }
             for (i, group) in self.board.sections.enumerated() where !self.matching(group.ids).isEmpty {
-                let button = UIButton(type: .custom)
-                button.tag = i
-                button.layer.cornerRadius = 16.0
-                button.clipsToBounds = true
-                button.titleLabel?.numberOfLines = 2
-                button.titleLabel?.textAlignment = .center
-                button.titleLabel?.adjustsFontSizeToFitWidth = true
-                let colors = [catalogColor(0x4398ff), catalogColor(0x9b69f5), catalogColor(0xf6a827), catalogColor(0xf44973)]
-                button.backgroundColor = colors[i % colors.count].withAlphaComponent(0.17)
-                let title = NSMutableAttributedString(string: group.symbol + "\n", attributes: [.font: UIFont.systemFont(ofSize: 31)])
-                title.append(NSAttributedString(string: group.title(self.ru), attributes: [
-                    .font: UIFont.systemFont(ofSize: 12.5, weight: .semibold),
-                    .foregroundColor: self.theme.list.itemPrimaryTextColor
-                ]))
-                button.setAttributedTitle(title, for: .normal)
-                button.accessibilityLabel = group.title(self.ru)
+                let button = CatalogTile(group, index: i, ru: self.ru, color: self.theme.list.itemPrimaryTextColor)
                 button.addTarget(self, action: #selector(self.selectSection(_:)), for: .touchUpInside)
                 self.sectionRail.addSubview(button)
                 self.categories.append(button)
             }
-            self.recentButton.setTitle((self.ru ? "Свежие" : "Recent") + "   " + String(recent.count) + "  ›", for: .normal)
+            let count = catalogPostCount(recent.count, ru: self.ru)
+            self.recentButton.setTitle(count + "  ›", for: .normal)
+            self.recentButton.accessibilityLabel = (self.recentTitle.text ?? "") + ", " + count
             self.recentCards = recent.map { self.makeCard($0, parent: self.fresh) }
             for (i, block) in self.board.blocks.enumerated() where !block.automatic && block.id != "hero" {
                 let posts = self.matching(block.ids)
@@ -538,7 +818,18 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     }
 
     @objc private func selectCard(_ sender: CatalogPostButton) {
-        self.showMessage(sender.id)
+        guard !self.preview, self.section != nil, let post = self.posts.first(where: { $0.id == sender.id }),
+              post.canPreview, let presenter = self.window?.rootViewController, presenter.presentedViewController == nil else {
+            self.showMessage(sender.id)
+            return
+        }
+        let sheet = CatalogPostSheet(post: post, source: self.source, theme: self.theme, ru: self.ru,
+                                     section: self.section?.title(self.ru) ?? self.source.title)
+        sheet.open = { [weak self] in self?.showMessage(post.id) }
+        sheet.play = self.videoAction?(post.id)
+        sheet.original = self.originalURL?(post.id)
+        self.detailSheet = sheet
+        presenter.present(sheet, animated: true)
     }
 
     @objc private func selectBanner(_ sender: CatalogBanner) {
@@ -555,6 +846,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
             self.heroIndex = min(self.featured.count - 1, max(0, Int((self.hero.contentOffset.x / self.hero.bounds.width).rounded())))
             self.pages.currentPage = self.heroIndex
         }
+    }
+
+    @objc private func toggleSections() {
+        self.expanded.toggle()
+        self.sectionRail.setContentOffset(.zero, animated: false)
+        self.setNeedsLayout()
     }
 
     @objc private func selectSection(_ sender: UIButton) {
@@ -576,6 +873,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.section = section
         self.isList = !self.preview && UserDefaults.standard.bool(forKey: self.key + section.id)
         self.mode.selectedSegmentIndex = self.isList ? 1 : 0
+        self.colorMode()
         self.showPage(offset: 0.0)
     }
 
@@ -606,6 +904,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     @objc private func changeMode() {
         guard let section = self.section else { return }
         self.isList = self.mode.selectedSegmentIndex == 1
+        self.colorMode()
         if !self.preview { UserDefaults.standard.set(self.isList, forKey: self.key + section.id) }
         self.setNeedsLayout()
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.4,
@@ -623,6 +922,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.header.frame = CGRect(x: 0.0, y: 0.0, width: w, height: self.headerHeight)
         self.tabs.frame = CGRect(x: 15.0, y: 6.0, width: w - (self.manage.isHidden ? 30.0 : 68.0), height: 35.0)
         self.manage.frame = CGRect(x: w - 50, y: 1, width: 44, height: 45)
+        self.tabs.layer.cornerRadius = self.tabs.bounds.height/2
+        let half = self.tabs.bounds.width/2
+        for (index, label) in self.tabLabels.enumerated() {
+            label.frame = CGRect(x: self.tabs.frame.minX + CGFloat(index)*half, y: self.tabs.frame.minY,
+                                 width: half, height: self.tabs.bounds.height)
+        }
         self.body.bounds.size = CGSize(width: w, height: h)
         self.body.center = CGPoint(x: w * 0.5, y: self.headerHeight + h * 0.5)
         guard self.showCatalog else { return }
@@ -632,11 +937,13 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.scroll.frame = CGRect(x: 0, y: controlsHeight, width: w, height: max(0, h - controlsHeight))
         let empty = detail ? self.cards.isEmpty : self.posts.isEmpty
         let width = w - 32.0
-        let row: CGFloat = 84.0
+        let row: CGFloat = 94.0
         var y: CGFloat = 12.0
         self.hero.isHidden = self.featured.isEmpty
         self.pages.isHidden = self.featured.count < 2
         self.sectionsTitle.isHidden = self.categories.isEmpty
+        self.all.isHidden = self.categories.count <= 4
+        self.recentTitle.isHidden = self.recentCards.isEmpty
         self.fresh.isHidden = self.recentCards.isEmpty
         self.recentButton.isHidden = self.recentCards.isEmpty
         self.sectionRail.isHidden = self.categories.isEmpty
@@ -644,7 +951,8 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.back.isHidden = !detail
         self.notice.isHidden = !empty
         if detail {
-            let switchWidth = min(158.0, width * 0.5)
+            let switchWidth = min(104.0, width * 0.42)
+            self.mode.layer.cornerRadius = 17
             self.mode.frame = CGRect(x: w - switchWidth - 16.0, y: y, width: switchWidth, height: 34.0)
             self.back.frame = CGRect(x: 16.0, y: y - 5.0, width: width - switchWidth - 8.0, height: 44.0)
         } else {
@@ -665,21 +973,29 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                     self.pages.frame = CGRect(x: 16, y: y + height, width: width, height: 31)
                     y += height + (self.featured.count > 1 ? 34 : 16)
                 case "sections" where !self.categories.isEmpty:
-                    self.sectionsTitle.frame = CGRect(x: 16, y: y, width: width, height: 30)
+                    self.sectionsTitle.frame = CGRect(x: 16, y: y, width: width-98, height: 30)
+                    self.all.setTitle(self.expanded ? (self.ru ? "Свернуть  ⌃" : "Less  ⌃") : (self.ru ? "Все  ›" : "All  ›"), for: .normal)
+                    self.all.frame = CGRect(x: w-114, y: y-7, width: 98, height: 44)
                     y += 41
                     let count = min(self.categories.count, 4)
                     let cell = min(118.0, (width - 10 * CGFloat(count - 1)) / CGFloat(count))
-                    self.sectionRail.frame = CGRect(x: 0, y: y, width: w, height: 78)
+                    let tileHeight = min(86, floor(cell*0.8)) + 26
+                    let columns = self.expanded ? count : self.categories.count
+                    let rows = (self.categories.count + columns - 1)/columns
+                    let height = CGFloat(rows)*(tileHeight+9)-9
+                    self.sectionRail.frame = CGRect(x: 0, y: y, width: w, height: height)
                     for (i, category) in self.categories.enumerated() {
-                        category.frame = CGRect(x: 16 + CGFloat(i) * (cell + 10), y: 0, width: cell, height: 78)
+                        category.frame = CGRect(x: 16 + CGFloat(i % columns)*(cell+10), y: CGFloat(i / columns)*(tileHeight+9),
+                                                width: cell, height: tileHeight)
                     }
-                    self.sectionRail.contentSize = CGSize(width: CGFloat(self.categories.count) * (cell + 10) + 22, height: 78)
-                    y += 94
+                    self.sectionRail.contentSize = CGSize(width: CGFloat(columns)*(cell+10)+22, height: height)
+                    y += height + 10
                 case "recent" where !self.recentCards.isEmpty:
+                    self.recentTitle.frame = CGRect(x: 16, y: y, width: width*0.50, height: 44)
                     self.recentButton.frame = CGRect(x: 16, y: y, width: width, height: 44)
                     y += 49
-                    let cardWidth = min(195.0, floor(width * 0.44))
-                    let height = floor(cardWidth * 0.78) + 49.0
+                    let cardWidth = min(195.0, floor(width * 0.425))
+                    let height = floor(cardWidth * 0.795) + 49.0
                     self.fresh.frame = CGRect(x: 0, y: y, width: w, height: height)
                     for (i, card) in self.recentCards.enumerated() {
                         card.frame = CGRect(x: 16 + CGFloat(i) * (cardWidth + 12), y: 0, width: cardWidth, height: height)

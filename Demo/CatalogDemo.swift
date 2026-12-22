@@ -37,7 +37,8 @@ final class CatalogScene: UIResponder, UIWindowSceneDelegate {
 private final class DesignersController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     private let source: CatalogSource
     private let catalog: ChannelCatalogView
-    private let role = UIButton(type: .system)
+    private let role = UIButton(type: .custom)
+    private let roleName = UILabel()
     private let feed = UITableView(frame: .zero, style: .plain)
     private var needsLatest = true
     private var focus: Int32?
@@ -60,26 +61,58 @@ private final class DesignersController: UIViewController, UITableViewDataSource
         if let url = CatalogMessage.resource("channel", "jpg") {
             photo.image = UIImage(contentsOfFile: url.path)
         }
+        photo.layer.borderWidth = 2
+        photo.layer.borderColor = UIColor.white.withAlphaComponent(0.9).cgColor
         let title = UILabel()
         title.text = self.source.title
-        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.font = .systemFont(ofSize: 15.5, weight: .semibold)
         title.adjustsFontSizeToFitWidth = true
-        title.minimumScaleFactor = 0.76
-        let handle = UILabel()
-        handle.text = "@designers  ·  демо"
-        handle.font = .systemFont(ofSize: 13)
-        handle.textColor = .secondaryLabel
-        let channel = UIStackView(arrangedSubviews: [title, handle])
+        title.minimumScaleFactor = 0.75
+        let badge = UIImageView(image: UIImage(systemName: "checkmark.seal.fill"))
+        badge.preferredSymbolConfiguration = UIImage.SymbolConfiguration(paletteColors: [.white,.systemBlue])
+        badge.contentMode = .scaleAspectFit
+        let line = UIStackView(arrangedSubviews: [title, badge])
+        line.spacing = 4
+        self.roleName.font = .systemFont(ofSize: 12)
+        self.roleName.textColor = .secondaryLabel
+        self.roleName.adjustsFontSizeToFitWidth = true
+        self.roleName.textAlignment = .center
+        let channel = UIStackView(arrangedSubviews: [line, self.roleName])
         channel.axis = .vertical
-        channel.spacing = 2
-        let header = UIStackView(arrangedSubviews: [photo, channel, self.role])
-        header.alignment = .center
-        header.spacing = 10
-        self.role.setContentCompressionResistancePriority(.required, for: .horizontal)
-        self.role.setContentHuggingPriority(.required, for: .horizontal)
+        channel.alignment = .center
+        channel.isUserInteractionEnabled = false
+        channel.isAccessibilityElement = false
+        channel.spacing = 1
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+        glass.clipsToBounds = true
+        glass.layer.cornerRadius = 23
+        glass.layer.cornerCurve = .continuous
+        glass.layer.borderWidth = 0.5
+        glass.layer.borderColor = UIColor.white.withAlphaComponent(0.7).cgColor
+        glass.isUserInteractionEnabled = false
+        self.role.addSubview(glass)
+        self.role.addSubview(channel)
         self.role.showsMenuAsPrimaryAction = true
         self.role.accessibilityHint = "Выбрать роль в демо"
         self.updateRole()
+        let back = UIButton(type: .system)
+        back.backgroundColor = .secondarySystemGroupedBackground
+        back.layer.cornerRadius = 21
+        back.tintColor = .label
+        back.setImage(catalogIcon("chevron.left", 17, weight: .semibold), for: .normal)
+        back.accessibilityLabel = "Назад"
+        back.addAction(UIAction { [weak self] _ in self?.catalog.navigateBack() }, for: .touchUpInside)
+        let header = UIView()
+        for item in [glass, channel, self.role, back, photo] as [UIView] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            if item.superview == nil { header.addSubview(item) }
+        }
+        for item in [back,self.role,photo] as [UIView] {
+            item.layer.shadowColor = UIColor.black.cgColor
+            item.layer.shadowOpacity = 0.09
+            item.layer.shadowOffset = CGSize(width: 0, height: 2)
+            item.layer.shadowRadius = 5
+        }
 
         self.feed.dataSource = self
         self.feed.delegate = self
@@ -104,6 +137,25 @@ private final class DesignersController: UIViewController, UITableViewDataSource
         let safe = self.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             photo.heightAnchor.constraint(equalToConstant: 38), photo.widthAnchor.constraint(equalTo: photo.heightAnchor),
+            photo.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            photo.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            back.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            back.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            back.widthAnchor.constraint(equalToConstant: 42),
+            back.heightAnchor.constraint(equalToConstant: 42),
+            self.role.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+            self.role.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            self.role.widthAnchor.constraint(lessThanOrEqualToConstant: 228),
+            self.role.widthAnchor.constraint(lessThanOrEqualTo: header.widthAnchor, constant: -104),
+            self.role.widthAnchor.constraint(equalTo: channel.widthAnchor, constant: 42),
+            self.role.heightAnchor.constraint(equalToConstant: 46),
+            glass.leadingAnchor.constraint(equalTo: self.role.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: self.role.trailingAnchor),
+            glass.topAnchor.constraint(equalTo: self.role.topAnchor),
+            glass.bottomAnchor.constraint(equalTo: self.role.bottomAnchor),
+            channel.centerXAnchor.constraint(equalTo: self.role.centerXAnchor),
+            channel.centerYAnchor.constraint(equalTo: self.role.centerYAnchor),
+            badge.widthAnchor.constraint(equalToConstant: 16),
             header.topAnchor.constraint(equalTo: safe.topAnchor),
             header.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
             header.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
@@ -122,6 +174,12 @@ private final class DesignersController: UIViewController, UITableViewDataSource
             self?.feed.accessibilityElementsHidden = visible
             self?.feed.scrollsToTop = !visible
         }
+        self.catalog.videoAction = { [weak self] id in
+            guard let self, let post = self.source.posts.first(where: { $0.id == id }),
+                  let url = self.source.video(post) else { return nil }
+            return { [weak self] in self?.play(url) }
+        }
+        self.catalog.originalURL = { id in id > 0 ? URL(string: "https://t.me/designers/\(id)") : nil }
         self.catalog.openPost = { [weak self] id in self?.showPost(id) }
         self.catalog.didPublish = { [weak self] in
             self?.chooseRole(admin: false)
@@ -151,14 +209,7 @@ private final class DesignersController: UIViewController, UITableViewDataSource
     private func updateRole() {
         let admin = self.source.isAdmin
         let name = admin ? "Админ" : "Подписчик"
-        var config = UIButton.Configuration.tinted()
-        config.cornerStyle = .capsule
-        config.buttonSize = .small
-        config.title = name
-        config.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold))
-        config.imagePlacement = .trailing
-        config.imagePadding = 5
-        self.role.configuration = config
+        self.roleName.text = "@designers  ·  " + name + " ⌄"
         self.role.accessibilityLabel = "Роль в демо, " + name
         self.role.menu = UIMenu(title: "Демо на этом устройстве", children: [
             UIAction(title: "Админ", image: UIImage(systemName: "square.and.pencil"), state: admin ? .on : .off) { [weak self] _ in
@@ -205,6 +256,10 @@ private final class DesignersController: UIViewController, UITableViewDataSource
     func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
         tableView.deselectRow(at: path, animated: false)
         guard let url = self.source.video(self.post(path)) else { return }
+        self.play(url)
+    }
+
+    private func play(_ url: URL) {
         let player = AVPlayerViewController()
         player.player = AVPlayer(url: url)
         self.present(player, animated: true) { player.player?.play() }
@@ -218,6 +273,8 @@ private final class FeedCell: UITableViewCell {
     private let headline = UILabel()
     private let body = UILabel()
     private let footer = UILabel()
+    private let day = UILabel()
+    private let stamp = CatalogStamp(frame: .zero)
     private(set) var postId: Int32?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -227,12 +284,22 @@ private final class FeedCell: UITableViewCell {
         self.bubble.axis = .vertical
         self.bubble.spacing = 6
         self.bubble.isLayoutMarginsRelativeArrangement = true
-        self.bubble.layoutMargins = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        self.bubble.layoutMargins = UIEdgeInsets(top: 8, left: 9, bottom: 10, right: 9)
         self.bubble.layer.cornerRadius = 18
         self.bubble.layer.cornerCurve = .continuous
         self.bubble.backgroundColor = .secondarySystemGroupedBackground
         self.bubble.translatesAutoresizingMaskIntoConstraints = false
         self.contentView.addSubview(self.bubble)
+        self.day.font = .systemFont(ofSize: 12, weight: .medium)
+        self.day.textColor = .white
+        self.day.textAlignment = .center
+        self.day.backgroundColor = UIColor(red: 0.12, green: 0.32, blue: 0.24, alpha: 0.52)
+        self.day.layer.cornerRadius = 11
+        self.day.clipsToBounds = true
+        self.day.translatesAutoresizingMaskIntoConstraints = false
+        self.contentView.addSubview(self.day)
+        self.stamp.translatesAutoresizingMaskIntoConstraints = false
+        self.image.addSubview(self.stamp)
         let byline = UILabel()
         byline.text = "Telegram Designers"
         byline.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -243,6 +310,10 @@ private final class FeedCell: UITableViewCell {
         self.image.clipsToBounds = true
         self.image.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         self.image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        self.play.image = UIImage(systemName: "play.fill")
+        self.play.contentMode = .center
+        self.play.layer.cornerRadius = 26
+        self.play.backgroundColor = UIColor.black.withAlphaComponent(0.53)
         self.play.tintColor = .white
         self.play.layer.shadowOpacity = 0.4
         self.play.layer.shadowRadius = 6
@@ -254,20 +325,28 @@ private final class FeedCell: UITableViewCell {
         self.body.font = .systemFont(ofSize: 16)
         self.body.numberOfLines = 0
         self.footer.font = .systemFont(ofSize: 12)
-        self.footer.textAlignment = .right
+        self.footer.textAlignment = .left
         self.footer.textColor = .secondaryLabel
         self.footer.numberOfLines = 0
         for child in [byline, self.image, self.headline, self.body, self.footer] as [UIView] {
             self.bubble.addArrangedSubview(child)
         }
-        let height = self.image.heightAnchor.constraint(equalTo: self.image.widthAnchor, multiplier: 0.66)
+        let height = self.image.heightAnchor.constraint(equalTo: self.image.widthAnchor, multiplier: 0.80)
         height.priority = UILayoutPriority(999)
-        let width = self.bubble.widthAnchor.constraint(equalTo: self.contentView.widthAnchor, multiplier: 0.90)
+        let width = self.bubble.widthAnchor.constraint(equalTo: self.contentView.widthAnchor, multiplier: 0.87)
         width.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             self.bubble.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 10),
             self.bubble.trailingAnchor.constraint(lessThanOrEqualTo: self.contentView.trailingAnchor, constant: -10),
-            self.bubble.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 5),
+            self.day.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 8),
+            self.day.centerXAnchor.constraint(equalTo: self.contentView.centerXAnchor),
+            self.day.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
+            self.day.heightAnchor.constraint(equalToConstant: 22),
+            self.stamp.leadingAnchor.constraint(equalTo: self.image.leadingAnchor, constant: 6),
+            self.stamp.topAnchor.constraint(equalTo: self.image.topAnchor, constant: 6),
+            self.stamp.widthAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            self.stamp.heightAnchor.constraint(equalToConstant: 18),
+            self.bubble.topAnchor.constraint(equalTo: self.day.bottomAnchor, constant: 10),
             self.bubble.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -5),
             self.bubble.widthAnchor.constraint(lessThanOrEqualToConstant: 470), width, height,
             self.play.widthAnchor.constraint(equalToConstant: 54),
@@ -290,8 +369,18 @@ private final class FeedCell: UITableViewCell {
         self.headline.text = post.title
         self.body.text = post.message.body
         self.body.isHidden = post.message.body.isEmpty
-        let parts = [post.message.author, video ? post.message.duration : nil, post.caption]
-        self.footer.text = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "   ·   ")
+        self.day.text = post.caption.components(separatedBy: "   ·   ").first
+        self.stamp.display(post.duration)
+        let metrics = NSMutableAttributedString(string: "")
+        if let author = post.author {
+            metrics.append(NSAttributedString(string: author + "\n", attributes: [.foregroundColor: UIColor.systemBlue,
+                .font: UIFont.systemFont(ofSize: 14, weight: .medium)]))
+        }
+        if post.views != nil || post.likes != nil {
+            metrics.append(catalogMetrics(post, color: .secondaryLabel, ru: true, size: 12))
+        }
+        self.footer.attributedText = metrics
+        self.footer.isHidden = metrics.length == 0
         self.isAccessibilityElement = true
         self.accessibilityLabel = [source.title, post.title, post.message.body, self.footer.text ?? ""].joined(separator: ". ")
         self.accessibilityTraits = video ? .button : .staticText

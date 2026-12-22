@@ -82,7 +82,7 @@ final class CatalogAdminSession {
         }
     }
 
-    func close(_ completion: (() -> Void)? = nil) {
+    func close(animated: Bool = true, _ completion: (() -> Void)? = nil) {
         guard !self.closed else { return }
         self.closed = true
         self.source.stopMonitoring()
@@ -90,7 +90,10 @@ final class CatalogAdminSession {
         self.busy(false)
         self.host?.editorClosed(self)
         if let presenter = self.navigation?.presentingViewController {
-            presenter.dismiss(animated: true, completion: completion)
+            presenter.dismiss(animated: animated) { [weak host = self.host] in
+                if completion == nil { host?.revealNewPostIfNeeded() }
+                completion?()
+            }
         } else {
             completion?()
         }
@@ -214,9 +217,17 @@ final class CatalogAdminSession {
             var next = self.document
             next.published = next.draft
             guard self.store(next) else { return }
-            self.close { [weak host = self.host] in
-                host?.displayPublished(next.draft)
-                host?.didPublish?()
+            let finish: (CGRect?) -> Void = { [weak self] banner in
+                guard let self, !self.closed else { return }
+                self.close(animated: false) { [weak host = self.host] in
+                    host?.revealPublished(next.draft, from: banner)
+                    host?.didPublish?()
+                }
+            }
+            if let dashboard = self.navigation?.topViewController as? CatalogStructureController, let host = self.host {
+                dashboard.publicationFeedback(in: host, completion: finish)
+            } else {
+                finish(nil)
             }
         }
     }

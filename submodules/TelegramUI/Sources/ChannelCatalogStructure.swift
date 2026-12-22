@@ -17,6 +17,9 @@ final class CatalogAction: UIButton {
     }
 
     required init?(coder: NSCoder) { return nil }
+    override var isHighlighted: Bool {
+        didSet { CatalogMotion.press(self, down: self.isHighlighted, scale: self.bounds.width <= 48 ? 0.86 : 0.964) }
+    }
     @objc private func tapped() { self.action?() }
 }
 
@@ -219,9 +222,13 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
     private let page: Page
     // UIKit needs the new order synchronously, while Telegram may still be checking permissions.
     private var pendingOrder: CatalogBoard?
-    private var lift: (origin: Int, row: Int, offset: CGFloat, image: UIView)?
+    private var lift: (origin: Int, row: Int, offset: CGFloat, image: UIView, gesture: UILongPressGestureRecognizer)?
     private var autoScroll: CADisplayLink?
     private lazy var hold = UILongPressGestureRecognizer(target: self, action: #selector(self.holdBlock(_:)))
+    private lazy var handle = UILongPressGestureRecognizer(target: self, action: #selector(self.holdBlock(_:)))
+    private weak var heroPreview: CatalogBanner?
+    private weak var recentCount: UILabel?
+    private var presentedOnce = false
     private var displayedBoard: CatalogBoard { self.pendingOrder ?? self.session.draft }
     private var needsRefresh = false
     private var groups: [CatalogSection] {
@@ -265,15 +272,19 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         if self.addingBlock {
             self.table.separatorStyle = .none
             self.hold.minimumPressDuration = 0.35
-            self.hold.delegate = self
-            self.table.addGestureRecognizer(self.hold)
-            self.table.panGestureRecognizer.require(toFail: self.hold)
+            self.handle.minimumPressDuration = 0.06
+            self.handle.allowableMovement = 25
+            for gesture in [self.hold,self.handle] {
+                gesture.delegate = self
+                self.table.addGestureRecognizer(gesture)
+                self.table.panGestureRecognizer.require(toFail: gesture)
+            }
         } else {
             self.table.dragDelegate = self
             self.table.dropDelegate = self
             self.table.dragInteractionEnabled = true
         }
-        self.table.setEditing(true, animated: false)
+        self.table.setEditing(!self.addingBlock, animated: false)
         self.tools.axis = .vertical
         self.tools.alignment = .fill
         self.tools.spacing = 5
@@ -324,7 +335,10 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
             self.primary.setTitle(self.t("Опубликовать каталог", "Publish catalog"), for: .normal)
             self.hint.text = self.t("Каталог виден только на этом устройстве", "Catalog changes stay on this device")
             self.hint.font = .systemFont(ofSize: 12)
-            self.primary.action = { [weak self] in self?.session.publish() }
+            self.primary.action = { [weak self] in
+                guard let self, self.pendingOrder == nil else { return }
+                self.session.publish()
+            }
         case let .posts(id):
             self.tools.addArrangedSubview(CatalogAction(self.t("＋ Добавить посты", "＋ Add posts"), color: self.tone) { [weak self] in self?.archive(id) })
             self.primary.setTitle(self.t("Готово", "Done"), for: .normal)
@@ -343,6 +357,80 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         self.refresh()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard self.addingBlock, !self.presentedOnce else { return }
+        self.presentedOnce = true
+        CatalogMotion.appear(self.tools, dy: 28, scale: 1, duration: 0.75)
+        for (index, cell) in self.table.visibleCells.enumerated() {
+            if let block = cell.contentView.subviews.first(where: { $0 is UIStackView }) {
+                CatalogMotion.appear(block, delay: Double(index)*0.07, dy: 32, scale: 0.98, duration: 0.78)
+            }
+        }
+        CatalogMotion.appear(self.primary, delay: 0.13, dy: 42, scale: 1)
+    }
+
+    func refreshRecent() {
+        self.refresh()
+        self.table.layoutIfNeeded()
+        if let count = self.recentCount {
+            CatalogMotion.appear(count, dy: 12, scale: 0.96, duration: 0.45)
+        }
+    }
+
+    func publicationFeedback(in host: ChannelCatalogView, completion: @escaping (CGRect?) -> Void) {
+        guard CatalogMotion.enabled, self.view.window != nil else { completion(nil); return }
+        var origin: CGRect?
+        if let banner = self.heroPreview, banner.window != nil,
+           self.table.bounds.intersects(banner.convert(banner.bounds, to: self.table)) {
+            origin = banner.convert(banner.bounds, to: host)
+        }
+        self.navigationController?.view.isUserInteractionEnabled = false
+        let circle = UIView(frame: self.primary.frame)
+        circle.layer.cornerRadius = circle.bounds.height/2
+        circle.backgroundColor = self.tone
+        self.view.insertSubview(circle, belowSubview: self.primary)
+        self.primary.backgroundColor = .clear
+        let radius = circle.bounds.height/2
+        let check = CAShapeLayer()
+        check.frame = CGRect(x: 0, y: 0, width: radius*2, height: radius*2)
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: radius-9, y: radius))
+        path.addLine(to: CGPoint(x: radius-3, y: radius+6))
+        path.addLine(to: CGPoint(x: radius+10, y: radius-7))
+        check.path = path.cgPath
+        check.strokeColor = UIColor.white.cgColor
+        check.lineCap = .round
+        check.lineJoin = .round
+        check.lineWidth = 3
+        check.fillColor = nil
+        let mark = UIView(frame: CGRect(x: circle.center.x-radius, y: circle.center.y-radius,
+                                        width: radius*2, height: radius*2))
+        mark.layer.addSublayer(check)
+        self.view.addSubview(mark)
+        let draw = CABasicAnimation(keyPath: "strokeEnd")
+        draw.fromValue = 0
+        draw.toValue = 1
+        draw.beginTime = check.convertTime(CACurrentMediaTime(), from: nil)+0.29
+        draw.fillMode = .backwards
+        draw.duration = 0.25
+        draw.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        check.add(draw, forKey: "publish")
+        UIView.animate(withDuration: 0.13) { self.primary.alpha = 0; self.hint.alpha = 0 }
+        UIView.animate(withDuration: 0.51, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+                       options: [.beginFromCurrentState], animations: {
+            circle.bounds.size.width = radius*2
+        }, completion: { _ in
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            UIView.animate(withDuration: 0.21, delay: 0.06, options: [.curveEaseIn], animations: {
+                circle.alpha = 0
+                mark.alpha = 0
+                self.table.alpha = 0
+                self.navigationController?.navigationBar.alpha = 0
+            }, completion: { _ in completion(origin) })
+        })
     }
 
     func refresh() {
@@ -455,12 +543,14 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard gestureRecognizer === self.hold, self.pendingOrder == nil,
+        guard self.addingBlock, self.pendingOrder == nil,
               let path = self.table.indexPathForRow(at: touch.location(in: self.table)),
               self.tableView(self.table, canMoveRowAt: path),
               let cell = self.table.cellForRow(at: path) else { return false }
-        // The native reorder handle lives outside contentView.
-        return cell.contentView.bounds.contains(touch.location(in: cell.contentView))
+        let point = touch.location(in: cell.contentView)
+        guard cell.contentView.bounds.insetBy(dx: 0, dy: 5).contains(point) else { return false }
+        let overHandle = point.x >= cell.contentView.bounds.width-48 && point.y <= 51
+        return overHandle ? gestureRecognizer === self.handle : gestureRecognizer === self.hold
     }
 
     @objc private func holdBlock(_ gesture: UILongPressGestureRecognizer) {
@@ -470,20 +560,29 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
                   let path = self.table.indexPathForRow(at: gesture.location(in: self.table)),
                   self.tableView(self.table, canMoveRowAt: path),
                   let cell = self.table.cellForRow(at: path),
-                  let image = cell.snapshotView(afterScreenUpdates: false) else { return }
-            image.frame = cell.convert(cell.bounds, to: self.view)
+                  let content = cell.contentView.subviews.first(where: { $0 is UIStackView }),
+                  let image = content.snapshotView(afterScreenUpdates: false) else { return }
+            image.frame = content.convert(content.bounds, to: self.view)
             image.isUserInteractionEnabled = false
             image.layer.cornerRadius = 19
             image.layer.borderColor = self.tone.withAlphaComponent(0.55).cgColor
             image.layer.borderWidth = 1
             image.layer.shadowColor = UIColor.black.cgColor
-            image.layer.shadowOpacity = 0.16
+            image.layer.shadowOpacity = 0.0
             image.layer.shadowRadius = 14
             image.layer.shadowOffset = CGSize(width: 0, height: 6)
             self.view.addSubview(image)
             self.pendingOrder = self.session.draft
-            self.lift = (path.row, path.row, gesture.location(in: self.view).y - image.center.y, image)
+            self.lift = (path.row, path.row, gesture.location(in: self.view).y - image.center.y, image, gesture)
+            self.primary.isEnabled = false
+            self.tools.isUserInteractionEnabled = false
+            self.navigationItem.rightBarButtonItem?.isEnabled = false
             cell.alpha = 0.12
+            UIView.animate(withDuration: CatalogMotion.enabled ? 0.36 : 0, delay: 0,
+                           usingSpringWithDamping: 0.78, initialSpringVelocity: 0, options: [.allowUserInteraction], animations: {
+                image.layer.shadowOpacity = 0.2
+                if CatalogMotion.enabled { image.transform = CGAffineTransform(scaleX: 1.033, y: 1.033) }
+            }, completion: nil)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             let link = CADisplayLink(target: self, selector: #selector(self.trackBlock(_:)))
             self.autoScroll = link
@@ -498,7 +597,7 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
 
     @objc private func trackBlock(_ link: CADisplayLink) {
         guard let lift = self.lift, var board = self.pendingOrder else { return }
-        let finger = self.hold.location(in: self.view).y
+        let finger = lift.gesture.location(in: self.view).y
         let frame = self.table.frame
         let edge = max(0, finger - frame.maxY + 45) - max(0, frame.minY + 45 - finger)
         if edge != 0 {
@@ -528,8 +627,23 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         self.autoScroll = nil
         guard let lift = self.lift, let board = self.pendingOrder else { return }
         self.lift = nil
-        lift.image.removeFromSuperview()
-        self.table.cellForRow(at: IndexPath(row: lift.row, section: 0))?.alpha = 1
+        self.primary.isEnabled = true
+        self.tools.isUserInteractionEnabled = true
+        self.navigationItem.rightBarButtonItem?.isEnabled = true
+        let index = IndexPath(row: lift.row, section: 0)
+        let rect = self.table.convert(self.table.rectForRow(at: index), to: self.view)
+        let cell = self.table.cellForRow(at: index)
+        UIView.animate(withDuration: commit && CatalogMotion.enabled ? 0.32 : 0,
+                       delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction,.beginFromCurrentState], animations: {
+            lift.image.transform = .identity
+            lift.image.center = CGPoint(x: rect.midX,y: rect.midY)
+            lift.image.layer.shadowOpacity = 0
+            lift.image.layer.borderWidth = 0
+        }, completion: { [weak self,weak cell] _ in
+            if self?.lift?.row != index.row { cell?.alpha = 1 }
+            lift.image.removeFromSuperview()
+        })
         if commit && lift.row != lift.origin {
             self.persistOrder(board)
         } else {
@@ -544,10 +658,10 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
     }
 
     private func height(_ group: CatalogSection) -> CGFloat {
-        if group.id == "recent" { return 84 }
+        if group.id == "recent" { return 86 }
         if group.id == "sections" { return 138 }
         if group.ids.isEmpty { return 85 }
-        return group.id == "hero" ? 239 : 62 + CGFloat(min(group.ids.count, 2)) * 55
+        return group.id == "hero" ? 245 : 62 + CGFloat(min(group.ids.count, 2)) * 51
     }
 
     override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
@@ -576,26 +690,35 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
             return row
         }
         let cell = self.cell()
-        cell.showsReorderControl = true
         cell.alpha = self.lift?.row == path.row ? 0.12 : 1
-        if #available(iOS 14.0, *) {
-            var background = UIBackgroundConfiguration.clear()
-            background.backgroundColor = self.paper
-            background.cornerRadius = 19
-            background.backgroundInsets = NSDirectionalEdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0)
-            cell.backgroundConfiguration = background
-        }
+        cell.backgroundColor = .clear
+        cell.selectionStyle = .none
+        if #available(iOS 14.0, *) { cell.backgroundConfiguration = .clear() }
         let box = UIStackView()
+        box.isLayoutMarginsRelativeArrangement = true
+        box.layoutMargins = UIEdgeInsets(top: 6, left: 13, bottom: 8, right: 13)
+        let surface = UIView()
+        surface.backgroundColor = self.paper
+        surface.layer.cornerRadius = 21
+        if #available(iOS 13.0, *) { surface.layer.cornerCurve = .continuous }
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        box.insertSubview(surface, at: 0)
+        NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: box.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: box.topAnchor),
+            surface.bottomAnchor.constraint(equalTo: box.bottomAnchor)
+        ])
         box.isUserInteractionEnabled = false
         box.axis = .vertical
         box.spacing = 4
         box.translatesAutoresizingMaskIntoConstraints = false
         cell.contentView.addSubview(box)
         NSLayoutConstraint.activate([
-            box.leftAnchor.constraint(equalTo: cell.contentView.leftAnchor, constant: 12),
-            box.rightAnchor.constraint(equalTo: cell.contentView.rightAnchor, constant: -4),
-            box.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 11),
-            box.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -13)
+            box.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            box.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 5),
+            box.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -5)
         ])
         let heading = UIStackView()
         heading.alignment = .center
@@ -604,6 +727,7 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         heading.addArrangedSubview(name)
         if group.id == "recent" {
             let count = self.formLabel(catalogPostCount(self.session.draft.recentLimit, ru: self.ru), size: 14)
+            self.recentCount = count
             count.textColor = self.tone
             count.setContentHuggingPriority(.required, for: .horizontal)
             heading.addArrangedSubview(count)
@@ -614,6 +738,18 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         arrow.contentMode = .center
         arrow.widthAnchor.constraint(equalToConstant: 12).isActive = true
         heading.addArrangedSubview(arrow)
+        let handle = UIImageView(image: catalogIcon("line.3.horizontal", 16, weight: .semibold))
+        handle.contentMode = .right
+        handle.tintColor = self.secondary.withAlphaComponent(0.66)
+        handle.widthAnchor.constraint(equalToConstant: 27).isActive = true
+        if handle.image == nil {
+            let fallback = self.formLabel("≡", size: 22)
+            fallback.frame = CGRect(x: 0, y: 0, width: 27, height: 24)
+            handle.heightAnchor.constraint(equalToConstant: 24).isActive = true
+            handle.addSubview(fallback)
+        }
+        handle.isAccessibilityElement = false
+        heading.addArrangedSubview(handle)
         heading.heightAnchor.constraint(equalToConstant: 30).isActive = true
         box.addArrangedSubview(heading)
         let posts = group.ids.compactMap(self.session.post)
@@ -627,6 +763,7 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
             box.addArrangedSubview(row)
         } else if group.id == "hero", let post = posts.first {
             let preview = CatalogBanner(post: post, card: post.style, ru: self.ru, title: post.title, source: self.session.source, theme: self.session.theme)
+            self.heroPreview = preview
             box.addArrangedSubview(preview)
             if posts.count > 1 {
                 let dots = UIPageControl()
@@ -668,6 +805,19 @@ final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegat
         }
         cell.accessibilityLabel = group.title(self.ru)
         cell.accessibilityHint = self.t("Удерживайте блок, чтобы переместить его", "Hold the block to move it")
+        if #available(iOS 13.0, *) {
+            cell.accessibilityCustomActions = [-1,1].map { step -> UIAccessibilityCustomAction in
+                let caption = step < 0 ? self.t("Переместить выше","Move up") : self.t("Переместить ниже","Move down")
+                return UIAccessibilityCustomAction(name: caption) { [weak self,weak cell] _ in
+                    guard let self, let cell, self.pendingOrder == nil, let from = self.table.indexPath(for: cell),
+                          self.groups.indices.contains(from.row + step) else { return false }
+                    let to = IndexPath(row: from.row+step, section: 0)
+                    self.tableView(self.table, moveRowAt: from, to: to)
+                    self.table.moveRow(at: from, to: to)
+                    return true
+                }
+            }
+        }
         return cell
     }
 

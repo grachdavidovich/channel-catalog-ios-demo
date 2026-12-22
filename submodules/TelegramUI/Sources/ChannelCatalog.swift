@@ -36,7 +36,7 @@ func catalogIcon(_ name: String, _ size: CGFloat, weight: UIFont.Weight = .regul
     return nil
 }
 
-func catalogMetrics(_ post: CatalogPost, color: UIColor, ru: Bool, size: CGFloat = 11) -> NSAttributedString {
+func catalogMetrics(_ post: CatalogPost, color: UIColor, ru: Bool, size: CGFloat = 12) -> NSAttributedString {
     let result = NSMutableAttributedString(string: "")
     for (name, value) in [("eye.fill", post.views), ("heart.fill", post.likes)] {
         guard let value else { continue }
@@ -108,7 +108,7 @@ final class CatalogTile: UIButton {
         self.symbol.textAlignment = .center
         self.name.text = group.title(ru)
         self.name.textAlignment = .center
-        self.name.font = .systemFont(ofSize: small ? 11 : 13, weight: .medium)
+        self.name.font = .systemFont(ofSize: small ? 12 : 14, weight: .medium)
         self.name.textColor = color
         self.name.adjustsFontSizeToFitWidth = true
         self.name.minimumScaleFactor = 0.74
@@ -124,7 +124,7 @@ final class CatalogTile: UIButton {
     }
 
     required init?(coder: NSCoder) { return nil }
-    override var isHighlighted: Bool { didSet { self.alpha = self.isHighlighted ? 0.65 : 1 } }
+    override var isHighlighted: Bool { didSet { CatalogMotion.press(self, down: self.isHighlighted, scale: 0.915) } }
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = self.bounds.width, h = max(0, self.bounds.height - (self.small ? 21 : 26))
@@ -176,16 +176,16 @@ final class CatalogPostButton: UIControl {
         self.picture.clipsToBounds = true
         self.picture.layer.cornerRadius = 15
         self.picture.backgroundColor = colors.mediaPlaceholderColor
-        self.title.font = .systemFont(ofSize: 14.5, weight: .semibold)
+        self.title.font = .systemFont(ofSize: 15.5, weight: .semibold)
         self.title.textColor = colors.itemPrimaryTextColor
         self.title.text = post.headline
         self.title.adjustsFontSizeToFitWidth = true
         self.title.minimumScaleFactor = 0.82
-        self.detail.textColor = colors.itemSecondaryTextColor
-        self.detail.font = .systemFont(ofSize: 12.5)
+        self.detail.textColor = colors.itemPrimaryTextColor.withAlphaComponent(0.74)
+        self.detail.font = .systemFont(ofSize: 13.5)
         self.detail.text = post.subtitle
         self.caption.textColor = colors.itemSecondaryTextColor
-        self.caption.font = .systemFont(ofSize: 11.5)
+        self.caption.font = .systemFont(ofSize: 12.5)
         self.caption.adjustsFontSizeToFitWidth = true
         self.caption.minimumScaleFactor = 0.8
         if recent {
@@ -224,7 +224,26 @@ final class CatalogPostButton: UIControl {
     }
 
     required init?(coder: NSCoder) { return nil }
-    override var isHighlighted: Bool { didSet { self.alpha = self.isHighlighted ? 0.66 : 1 } }
+    override var isHighlighted: Bool { didSet { CatalogMotion.press(self, down: self.isHighlighted) } }
+
+    var cover: UIView { self.custom.image == nil ? self.picture : self.custom }
+
+    func reflow(from rect: CGRect, in container: UIView, delay: Double) {
+        let start = self.convert(rect, from: container)
+        for media in [self.picture, self.custom, self.fallback] as [UIView] where !media.isHidden {
+            CatalogMotion.move(media, from: start, duration: 0.73, delay: delay, horizontalDelay: 0.18)
+        }
+        let badge = CGRect(x: start.maxX-self.stamp.bounds.width-5, y: start.maxY-23,
+                           width: self.stamp.bounds.width, height: 18)
+        CatalogMotion.move(self.stamp, from: badge, duration: 0.73, delay: delay, horizontalDelay: 0.18)
+        self.revealText(delay: delay + (self.compact ? 0.36 : 0.29))
+    }
+
+    func revealText(delay: Double) {
+        for label in [self.title,self.caption,self.detail,self.chevron,self.divider] as [UIView] {
+            CatalogMotion.fadeIn(label, delay: delay, duration: 0.22)
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -240,12 +259,12 @@ final class CatalogPostButton: UIControl {
         let badge = self.stamp.intrinsicContentSize.width + 10
         self.stamp.frame = CGRect(x: self.picture.frame.maxX-badge-5, y: self.picture.frame.maxY-23, width: badge, height: 18)
         let x = self.compact ? side+12 : 0
-        let y = self.compact ? (h-61)/2 : self.picture.frame.maxY+5
+        let y = self.compact ? (h-65)/2 : self.picture.frame.maxY+5
         let textWidth = max(0, w-x-(self.compact ? 20 : 0))
         self.title.frame = CGRect(x: x, y: y, width: textWidth, height: 20)
         self.detail.isHidden = !self.compact
-        self.detail.frame = CGRect(x: x, y: y+22, width: textWidth, height: 17)
-        self.caption.frame = CGRect(x: x, y: y+(self.compact ? 43 : 22), width: textWidth, height: 16)
+        self.detail.frame = CGRect(x: x, y: y+23, width: textWidth, height: 18)
+        self.caption.frame = CGRect(x: x, y: y+(self.compact ? 46 : 23), width: textWidth, height: 17)
         self.chevron.isHidden = !self.compact
         self.chevron.frame = CGRect(x: w-11, y: (h-14)/2, width: 9, height: 14)
         self.divider.isHidden = !self.compact
@@ -346,6 +365,21 @@ final class CatalogBanner: UIControl {
         self.accessibilityHint = self.action.text
     }
 
+    override var isHighlighted: Bool { didSet { CatalogMotion.press(self, down: self.isHighlighted, scale: 0.98) } }
+
+    func parallax(_ offset: CGFloat) {
+        let travel = CatalogMotion.enabled ? offset : 0
+        self.picture.transform = CGAffineTransform(translationX: travel*0.14, y: 0)
+        self.illustration.transform = self.picture.transform
+        self.original.transform = self.picture.transform
+        self.accents[0].transform = CGAffineTransform(translationX: travel*0.22, y: 0)
+        self.accents[1].transform = CGAffineTransform(translationX: travel*0.09, y: 0)
+        self.accents[2].transform = CGAffineTransform(translationX: travel*0.11, y: 0)
+        for label in [self.title,self.detail,self.action] {
+            label.transform = CGAffineTransform(translationX: travel*0.10, y: 0)
+        }
+    }
+
     required init?(coder: NSCoder) { return nil }
 
     override func layoutSubviews() {
@@ -381,12 +415,12 @@ final class CatalogBanner: UIControl {
         self.original.frame = self.picture.frame
         self.illustration.frame = self.picture.frame
         self.illustration.font = .systemFont(ofSize: max(1, side*0.75))
-        let x = 15*k, textWidth = w*0.48
+        let x = 15*k, textWidth = w*0.47
         self.title.font = .systemFont(ofSize: max(1,25*k), weight: .bold)
         self.title.frame = CGRect(x: x, y: 9*k, width: textWidth, height: 60*k)
         self.detail.font = .systemFont(ofSize: max(1,13*k))
         self.detail.frame = CGRect(x: x, y: 72*k, width: textWidth, height: 39*k)
-        self.action.frame = CGRect(x: x, y: h-47*k, width: min(textWidth,130*k), height: 34*k)
+        self.action.frame = CGRect(x: x, y: h-47*k, width: min(textWidth, max(135,130*k)), height: 34*k)
         self.action.layer.cornerRadius = 17*k
     }
 }
@@ -457,6 +491,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     var videoAction: ((Int32) -> (() -> Void)?)?
     var originalURL: ((Int32) -> URL?)?
     private weak var detailSheet: UIViewController?
+    var feedMedia: ((Int32) -> UIView?)?
+    var feedSnapshot: (() -> UIView?)?
+    private var revealOnLoad = false
+    private var returningFromFeed = false
+    private var pendingInsertion = false
+    private var publishingFrom: CGRect?
 
     init(source: CatalogSource, theme: CatalogTheme, russian: Bool, preview: CatalogBoard? = nil) {
         self.source = source
@@ -525,9 +565,9 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.pages.hidesForSinglePage = true
         self.pages.addTarget(self, action: #selector(self.selectPage), for: .valueChanged)
         self.sectionsTitle.text = russian ? "Разделы" : "Sections"
-        self.sectionsTitle.font = .systemFont(ofSize: 20.0, weight: .bold)
+        self.sectionsTitle.font = .systemFont(ofSize: 21.0, weight: .bold)
         self.sectionsTitle.accessibilityTraits = .header
-        self.all.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        self.all.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         self.all.contentHorizontalAlignment = .right
         self.all.addTarget(self, action: #selector(self.toggleSections), for: .touchUpInside)
         self.recentTitle.text = russian ? "Свежие" : "Recent"
@@ -540,7 +580,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.back.titleLabel?.font = .systemFont(ofSize: 23, weight: .bold)
         self.back.titleLabel?.adjustsFontSizeToFitWidth = true
         self.recentButton.contentHorizontalAlignment = .right
-        self.recentButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        self.recentButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         self.back.addTarget(self, action: #selector(self.home), for: .touchUpInside)
         self.recentButton.addTarget(self, action: #selector(self.selectRecent), for: .touchUpInside)
         let children: [UIView] = [self.hero, self.pages, self.fresh, self.sectionsTitle, self.sectionRail,
@@ -576,7 +616,8 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.window?.rootViewController?.present(alert, animated: true)
     }
 
-    func displayPublished(_ board: CatalogBoard) {
+    func displayPublished(_ board: CatalogBoard, newPost: Bool = false) {
+        if newPost { self.pendingInsertion = true }
         self.board = board
         self.section = nil
         self.expanded = false
@@ -677,6 +718,72 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         else { self.displayCatalog(!self.showCatalog, animated: true) }
     }
 
+    func revealPublished(_ board: CatalogBoard, from banner: CGRect?) {
+        self.publishingFrom = banner
+        self.pendingInsertion = false
+        self.revealOnLoad = CatalogMotion.enabled
+        self.displayPublished(board)
+    }
+
+    func revealNewPostIfNeeded() {
+        guard self.pendingInsertion, self.showCatalog else { return }
+        self.pendingInsertion = false
+        self.layoutIfNeeded()
+        self.animateInsertion()
+    }
+
+    private func animateInsertion() {
+        guard CatalogMotion.enabled, self.section == nil, let first = self.recentCards.first else { return }
+        self.fresh.setContentOffset(.zero, animated: false)
+        let step = first.bounds.width + 12
+        guard step > 12 else { return }
+        for item in self.recentCards.dropFirst().prefix(4) {
+            CatalogMotion.move(item, from: item.frame.offsetBy(dx: -step, dy: 0), duration: 0.95, spring: true)
+        }
+        CatalogMotion.appear(first, dy: -12, scale: 0.85, duration: 0.9)
+        CatalogMotion.move(first, from: first.frame.offsetBy(dx: -step, dy: 0), duration: 0.95, spring: true)
+    }
+
+    private func animateHome() {
+        guard CatalogMotion.enabled else { return }
+        if self.section != nil {
+            if self.returningFromFeed {
+                CatalogMotion.move(self.body, from: self.body.frame.offsetBy(dx: -self.bounds.width*0.16, dy: 0), duration: 0.72)
+            }
+            return
+        }
+        if let source = self.publishingFrom, !source.isEmpty {
+            let frame = self.scroll.convert(source, from: self)
+            CatalogMotion.move(self.hero, from: frame.insetBy(dx: -6, dy: 0), duration: 0.82)
+            if let banner = self.featured.first {
+                CatalogMotion.move(banner, from: CGRect(origin: banner.frame.origin, size: frame.size), duration: 0.82)
+            }
+        } else {
+            CatalogMotion.appear(self.hero, delay: 0.12, dy: 19, scale: 0.87, duration: 0.84)
+        }
+        CatalogMotion.fadeIn(self.pages, delay: 0.26)
+        CatalogMotion.fadeIn(self.sectionsTitle, delay: 0.19)
+        CatalogMotion.fadeIn(self.all, delay: 0.19)
+        for (i,tile) in self.categories.enumerated() where tile.frame.intersects(self.sectionRail.bounds) {
+            CatalogMotion.appear(tile, delay: 0.22 + Double(i%4)*0.044, dy: 26, scale: 0.78)
+        }
+        CatalogMotion.fadeIn(self.recentTitle, delay: 0.22)
+        CatalogMotion.fadeIn(self.recentButton, delay: 0.22)
+        for (i,card) in self.recentCards.enumerated() where card.frame.intersects(self.fresh.bounds) {
+            let delay = Double(i%4)*0.046
+            if self.returningFromFeed, let media = self.feedMedia?(card.id) {
+                CatalogMotion.travel(from: media, to: card.cover, in: self.body, duration: 0.76, delay: delay)
+                card.revealText(delay: 0.46+delay)
+            } else {
+                CatalogMotion.appear(card, delay: 0.26+delay, dy: 28, scale: 0.84, duration: 0.86)
+            }
+        }
+        for (_, button, rows) in self.collections {
+            CatalogMotion.fadeIn(button, delay: 0.26)
+            for (i,row) in rows.enumerated() { CatalogMotion.appear(row, delay: 0.29+Double(i)*0.04) }
+        }
+    }
+
     private func displayCatalog(_ visible: Bool, animated: Bool) {
         if visible == self.showCatalog {
             return
@@ -685,20 +792,37 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.tabs.selectedSegmentIndex = visible ? 1 : 0
         self.colorTabs()
         self.visibilityChanged?(visible)
-        let animate = animated && !UIAccessibility.isReduceMotionEnabled
+        let animate = animated && CatalogMotion.enabled
+        let returning = visible && animate && self.section != nil ? self.feedSnapshot?() : nil
+        self.body.layer.mask = nil
+        self.body.layer.removeAnimation(forKey: "catalog.position")
+        self.body.transform = .identity
         if visible {
+            self.returningFromFeed = animate
+            self.revealOnLoad = self.revealOnLoad || animate
             self.body.isHidden = false
-            self.body.alpha = animate ? 0.0 : 1.0
-            self.body.transform = animate ? CGAffineTransform(translationX: 0.0, y: 14.0) : .identity
+            self.body.alpha = animate ? 0 : 1
             self.subscribe()
+            if let returning {
+                returning.frame = self.body.frame
+                self.addSubview(returning)
+                returning.isUserInteractionEnabled = false
+                returning.accessibilityElementsHidden = true
+                returning.frame.origin.x = self.bounds.width
+                CatalogMotion.move(returning, from: self.body.frame, duration: 0.78)
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.79) { [weak returning] in returning?.removeFromSuperview() }
+            }
         } else {
             self.history = nil
+            self.revealOnLoad = false
+            self.returningFromFeed = false
+            self.publishingFrom = nil
         }
-        UIView.animate(withDuration: animate ? 0.32 : 0.0, delay: 0.0,
+        UIView.animate(withDuration: animate ? (visible ? 0.38 : 0.29) : 0.0, delay: 0.0,
                        usingSpringWithDamping: 0.9, initialSpringVelocity: 0.0,
                        options: [.beginFromCurrentState, .allowUserInteraction], animations: {
             self.body.alpha = visible ? 1.0 : 0.0
-            self.body.transform = visible ? .identity : CGAffineTransform(translationX: 0.0, y: 10.0)
+            self.body.transform = visible ? .identity : CGAffineTransform(translationX: 0.0, y: 12.0)
         }, completion: { [weak self] _ in
             guard let self, !self.showCatalog else { return }
             self.body.isHidden = true
@@ -731,6 +855,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                !items.contains(where: { $0.id == sheet.post.id && $0.canPreview }) {
                 sheet.dismiss(animated: false)
             }
+            let previous = self.recentCards.first?.id
             self.posts = items.map { item in
                 var post = item
                 post.style = self.board.cards[String(item.id)] ?? CatalogCard()
@@ -738,6 +863,19 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
             }
             self.loaded = ready
             self.rebuild()
+            if ready && self.revealOnLoad {
+                self.revealOnLoad = false
+                self.layoutIfNeeded()
+                self.animateHome()
+                self.publishingFrom = nil
+                self.returningFromFeed = false
+            } else if ready && self.editor == nil && !self.pendingInsertion,
+                      let previous, let first = self.recentCards.first, first.id != previous,
+                      self.recentCards.dropFirst().first?.id == previous, !self.fresh.isDragging,
+                      self.fresh.contentOffset.x <= 1, self.scroll.bounds.intersects(self.fresh.frame) {
+                self.layoutIfNeeded()
+                self.animateInsertion()
+            }
         }
     }
 
@@ -811,9 +949,9 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.setNeedsLayout()
     }
 
-    private func showMessage(_ id: Int32) {
+    private func showMessage(_ id: Int32, animated: Bool = true) {
         guard self.posts.contains(where: { $0.id == id }) else { return }
-        if !self.preview { self.displayCatalog(false, animated: true) }
+        if !self.preview { self.displayCatalog(false, animated: animated) }
         self.openPost?(id)
     }
 
@@ -825,11 +963,15 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         }
         let sheet = CatalogPostSheet(post: post, source: self.source, theme: self.theme, ru: self.ru,
                                      section: self.section?.title(self.ru) ?? self.source.title)
-        sheet.open = { [weak self] in self?.showMessage(post.id) }
+        sheet.origin = sender.cover
+        sheet.open = { [weak self] in
+            self?.showMessage(post.id, animated: false)
+            return self?.feedMedia?(post.id)
+        }
         sheet.play = self.videoAction?(post.id)
         sheet.original = self.originalURL?(post.id)
         self.detailSheet = sheet
-        presenter.present(sheet, animated: true)
+        presenter.present(sheet, animated: false)
     }
 
     @objc private func selectBanner(_ sender: CatalogBanner) {
@@ -845,6 +987,14 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         if scrollView === self.hero && !self.featured.isEmpty && self.hero.bounds.width > 0.0 {
             self.heroIndex = min(self.featured.count - 1, max(0, Int((self.hero.contentOffset.x / self.hero.bounds.width).rounded())))
             self.pages.currentPage = self.heroIndex
+            self.updateParallax()
+        }
+    }
+
+    private func updateParallax() {
+        let w = self.hero.bounds.width
+        for card in self.featured where card.frame.intersects(self.hero.bounds) {
+            card.parallax(min(w, max(-w, card.center.x-self.hero.bounds.midX)))
         }
     }
 
@@ -856,25 +1006,25 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
 
     @objc private func selectSection(_ sender: UIButton) {
         guard self.board.sections.indices.contains(sender.tag) else { return }
-        self.open(self.board.sections[sender.tag])
+        self.open(self.board.sections[sender.tag], from: sender)
     }
 
     @objc private func selectRecent() {
-        if let block = self.board.group("recent") { self.open(block) }
+        if let block = self.board.group("recent") { self.open(block, from: self.recentButton) }
     }
 
     @objc private func selectCollection(_ sender: UIButton) {
         guard self.board.blocks.indices.contains(sender.tag) else { return }
-        self.open(self.board.blocks[sender.tag])
+        self.open(self.board.blocks[sender.tag], from: sender)
     }
 
-    private func open(_ section: CatalogSection) {
+    private func open(_ section: CatalogSection, from source: UIView) {
         self.homeOffset = max(0.0, self.scroll.contentOffset.y)
         self.section = section
         self.isList = !self.preview && UserDefaults.standard.bool(forKey: self.key + section.id)
         self.mode.selectedSegmentIndex = self.isList ? 1 : 0
         self.colorMode()
-        self.showPage(offset: 0.0)
+        self.showPage(offset: 0.0, origin: source.convert(source.bounds, to: self.body))
     }
 
     @objc private func home() {
@@ -882,18 +1032,29 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.showPage(offset: self.homeOffset)
     }
 
-    private func showPage(offset: CGFloat) {
+    private func showPage(offset: CGFloat, origin: CGRect? = nil) {
+        let previous = CatalogMotion.enabled ? self.body.snapshotView(afterScreenUpdates: false) : nil
+        self.body.layer.mask = nil
         self.rebuild()
         self.layoutIfNeeded()
         self.scroll.setContentOffset(CGPoint(x: 0.0, y: min(offset, max(0, self.scroll.contentSize.height - self.scroll.bounds.height))), animated: false)
-        if !UIAccessibility.isReduceMotionEnabled {
-            self.body.alpha = 0.0
-            self.body.transform = CGAffineTransform(translationX: self.section == nil ? -22.0 : 22.0, y: 0.0)
-            UIView.animate(withDuration: 0.32, delay: 0.0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0.0,
-                           options: [.allowUserInteraction, .beginFromCurrentState], animations: {
-                self.body.alpha = 1.0
-                self.body.transform = .identity
-            }, completion: nil)
+        if let previous {
+            previous.frame = self.body.frame
+            previous.clipsToBounds = true
+            if let origin {
+                self.insertSubview(previous, belowSubview: self.body)
+                CatalogMotion.dissolve(previous, duration: 0.62)
+                CatalogMotion.reveal(self.body, from: origin, duration: 0.66)
+                for (i,card) in self.cards.enumerated() where card.frame.intersects(self.scroll.bounds) {
+                    let delay = 0.09 + Double(i/2)*0.053 + Double(i%2)*0.032
+                    CatalogMotion.appear(card, delay: delay, dy: 26, scale: 0.94, duration: 0.82)
+                }
+                CatalogMotion.appear(self.mode, delay: 0.06, dy: 12, scale: 1)
+                CatalogMotion.appear(self.back, delay: 0.06, dy: 12, scale: 1)
+            } else {
+                self.addSubview(previous)
+                CatalogMotion.dissolve(previous, duration: 0.38, slide: self.bounds.width*0.5)
+            }
         }
         let focus: UIView = self.section == nil ? self.scroll : self.back
         if #available(iOS 11.0, *) {
@@ -903,15 +1064,31 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
 
     @objc private func changeMode() {
         guard let section = self.section else { return }
+        let oldOffset = self.scroll.bounds.minY
+        let first = self.cards.first(where: { $0.frame.maxY > oldOffset })
+        let leadingGap = (first?.frame.minY ?? 0) - oldOffset
+        let positions = self.cards.map { card -> CGRect in
+            let media = card.cover
+            return card.convert(media.layer.presentation()?.frame ?? media.frame, to: self.body)
+        }
         self.isList = self.mode.selectedSegmentIndex == 1
         self.colorMode()
         if !self.preview { UserDefaults.standard.set(self.isList, forKey: self.key + section.id) }
-        self.setNeedsLayout()
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0.0 : 0.4,
-                       delay: 0.0, usingSpringWithDamping: 0.93, initialSpringVelocity: 0.0,
-                       options: [.beginFromCurrentState, .allowUserInteraction], animations: {
+        UIView.performWithoutAnimation {
+            self.setNeedsLayout()
             self.layoutIfNeeded()
-        }, completion: nil)
+            if let first {
+                let limit = max(0, self.scroll.contentSize.height-self.scroll.bounds.height)
+                self.scroll.contentOffset.y = min(limit, max(0, first.frame.minY-leadingGap))
+            }
+        }
+        guard CatalogMotion.enabled else { return }
+        var rank = 0
+        for (i,card) in self.cards.enumerated() {
+            guard card.frame.intersects(self.scroll.bounds) || positions[i].intersects(self.body.bounds) else { continue }
+            card.reflow(from: positions[i], in: self.body, delay: Double(rank/2)*0.033)
+            rank += 1
+        }
     }
 
     override func layoutSubviews() {
@@ -937,7 +1114,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.scroll.frame = CGRect(x: 0, y: controlsHeight, width: w, height: max(0, h - controlsHeight))
         let empty = detail ? self.cards.isEmpty : self.posts.isEmpty
         let width = w - 32.0
-        let row: CGFloat = 94.0
+        let row: CGFloat = 98.0
         var y: CGFloat = 12.0
         self.hero.isHidden = self.featured.isEmpty
         self.pages.isHidden = self.featured.count < 2
@@ -970,6 +1147,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                     if !self.hero.isTracking && !self.hero.isDragging && !self.hero.isDecelerating {
                         self.hero.contentOffset = CGPoint(x: CGFloat(index) * step, y: 0)
                     }
+                    self.updateParallax()
                     self.pages.frame = CGRect(x: 16, y: y + height, width: width, height: 31)
                     y += height + (self.featured.count > 1 ? 34 : 16)
                 case "sections" where !self.categories.isEmpty:
@@ -1025,7 +1203,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         let list = !detail || self.isList
         let cellWidth = list ? width : floor((width - 12.0) * 0.5)
         let cellHeight = list ? row : floor(cellWidth * 0.81) + 49.0
-        let step = cellHeight + (list ? 0.0 : 14.0)
+        let step = cellHeight + (list ? 0.0 : 16.0)
         for (i, card) in self.cards.enumerated() {
             card.compact = list
             let column = list ? 0 : i % 2

@@ -99,7 +99,7 @@ final class CatalogAdminSession {
     func busy(_ on: Bool) {
         self.cover?.removeFromSuperview()
         self.cover = nil
-        guard on, let root = self.navigation?.view ?? self.host?.superview?.window else { return }
+        guard on, let root = self.navigation?.presentedViewController?.view ?? self.navigation?.view ?? self.host?.superview?.window else { return }
         let shade = UIView(frame: root.bounds)
         shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         shade.backgroundColor = UIColor.black.withAlphaComponent(0.13)
@@ -114,7 +114,7 @@ final class CatalogAdminSession {
     }
 
     func notice(_ message: String, then: (() -> Void)? = nil) {
-        guard let presenter = self.navigation?.topViewController ?? self.host?.window?.rootViewController else { then?(); return }
+        guard let presenter = self.navigation?.presentedViewController ?? self.navigation?.topViewController ?? self.host?.window?.rootViewController else { then?(); return }
         let alert = UIAlertController(title: self.title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in then?() }))
         presenter.present(alert, animated: true)

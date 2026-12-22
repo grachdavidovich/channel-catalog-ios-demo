@@ -24,6 +24,8 @@ struct CatalogMessage: Codable {
     let date: String
     let author: String?
     let views: Int?
+    var likes: Int?
+    var code: String?
     let duration: String?
     var picture: String?
     var video: String?
@@ -104,8 +106,17 @@ final class CatalogSource {
         self.posts = (self.state.additions + self.seed).map { message in
             var caption = CatalogMessage.day.date(from: message.date).map { date.string(from: $0) } ?? message.date
             if let views = message.views { caption += "   ·   \(views) просм." }
-            return CatalogPost(id: message.id, message: message, title: message.title, caption: caption,
-                               canPreview: true, inTail: true)
+            var post = CatalogPost(id: message.id, message: message, title: message.title, caption: caption,
+                                   canPreview: true, inTail: true)
+            post.duration = message.duration
+            post.author = message.author
+            post.summary = message.description
+            post.body = message.body
+            post.views = message.views
+            post.likes = message.likes
+            if message.id > 0, let code = message.code, let url = URL(string: code),
+               url.scheme == "https", url.host == "github.com" { post.code = url }
+            return post
         }
     }
 

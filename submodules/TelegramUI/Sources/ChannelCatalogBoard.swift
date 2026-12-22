@@ -38,6 +38,8 @@ struct CatalogBoard: Codable, Equatable {
     var recentLimit = 10
     var cards: [String: CatalogCard] = [:]
 
+    static let designerSymbols = ["276":"⏰", "268":"🎙️", "299":"🎉", "316":"🪄"]
+
     static func initial(designers: Bool) -> CatalogBoard {
         var board = CatalogBoard()
         guard designers else { return board }
@@ -51,7 +53,7 @@ struct CatalogBoard: Codable, Equatable {
         ]
         board.blocks[0].ids = [276,268,299,316]
         board.blocks[3].ids = [304,283,299]
-        for (id, icon) in [("276", "⏰"), ("268", "🎙️"), ("299", "🎉"), ("316", "🪄")] {
+        for (id, icon) in Self.designerSymbols {
             board.cards[id] = CatalogCard(symbol: icon)
         }
         return board
@@ -109,5 +111,13 @@ struct CatalogPost {
     let canPreview: Bool
     let inTail: Bool
     var style = CatalogCard()
+    var duration: String?
+    var author: String?
+    var summary: String?
+    var body: String?
+    var code: URL?
+    var views: Int?
+    var likes: Int?
     var headline: String { self.style.title.isEmpty ? self.title : self.style.title }
+    var subtitle: String { self.style.detail.isEmpty ? (self.summary ?? self.caption) : self.style.detail }
 }

@@ -116,6 +116,175 @@ class CatalogForm: CatalogPage, UIImagePickerControllerDelegate, UINavigationCon
     }
 }
 
+final class CatalogPostSheet: UIViewController {
+    let post: CatalogPost
+    let source: CatalogSource
+    let theme: CatalogTheme
+    let ru: Bool
+    let section: String
+    var open: (() -> Void)?
+    var play: (() -> Void)?
+    var original: URL?
+
+    init(post: CatalogPost, source: CatalogSource, theme: CatalogTheme, ru: Bool, section: String) {
+        self.post = post
+        self.source = source
+        self.theme = theme
+        self.ru = ru
+        self.section = section
+        super.init(nibName: nil, bundle: nil)
+        self.modalPresentationStyle = .pageSheet
+        if #available(iOS 15.0, *), let sheet = self.sheetPresentationController {
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 30
+            if #available(iOS 16.0, *) {
+                sheet.detents = [.custom { $0.maximumDetentValue * 0.94 }, .large()]
+            }
+        }
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let palette = self.theme.list
+        self.view.backgroundColor = palette.plainBackgroundColor
+        let date = DateFormatter()
+        date.locale = Locale(identifier: self.ru ? "ru_RU" : "en_US")
+        date.setLocalizedDateFormatFromTemplate("d MMMM yyyy")
+        func label(_ value: String, _ size: CGFloat, _ weight: UIFont.Weight, _ color: UIColor) -> UILabel {
+            let item = UILabel()
+            item.text = value
+            item.numberOfLines = 0
+            item.font = .systemFont(ofSize: size, weight: weight)
+            item.textColor = color
+            return item
+        }
+        let title = label(self.section, 16, .semibold, palette.itemPrimaryTextColor)
+        title.numberOfLines = 1
+        title.textAlignment = .center
+        let day = label(date.string(from: self.post.date), 12, .regular, palette.itemSecondaryTextColor)
+        day.textAlignment = .center
+        let heading = UIStackView(arrangedSubviews: [title,day])
+        heading.axis = .vertical
+        let close = CatalogAction("×", color: palette.itemSecondaryTextColor) { [weak self] in self?.dismiss(animated: true) }
+        close.accessibilityLabel = self.ru ? "Закрыть" : "Close"
+        close.titleLabel?.font = .systemFont(ofSize: 24, weight: .semibold)
+        if let icon = catalogIcon("xmark.circle.fill", 24) {
+            close.setTitle(nil, for: .normal)
+            close.setImage(icon, for: .normal)
+            close.tintColor = palette.itemSecondaryTextColor
+        }
+        let scroll = CatalogScrollView()
+        scroll.alwaysBounceVertical = true
+        let stack = UIStackView()
+        stack.axis = .vertical
+        stack.spacing = 14
+        let pin = UIStackView()
+        pin.axis = .vertical
+        pin.spacing = 4
+        let go = CatalogAction(self.ru ? "Открыть в ленте" : "Open in feed", color: .white) { [weak self] in
+            guard let self else { return }
+            self.dismiss(animated: true, completion: self.open)
+        }
+        go.layer.cornerRadius = 25
+        go.backgroundColor = palette.itemAccentColor
+        pin.addArrangedSubview(go)
+        if let url = self.original {
+            let link = CatalogAction(self.ru ? "Оригинал в Telegram" : "Original in Telegram", color: palette.itemAccentColor) {
+                UIApplication.shared.open(url)
+            }
+            link.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            link.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            pin.addArrangedSubview(link)
+        }
+        for item in [heading,close,scroll,pin] as [UIView] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            self.view.addSubview(item)
+        }
+        scroll.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let safe = self.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            heading.topAnchor.constraint(equalTo: safe.topAnchor, constant: 20),
+            heading.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 58),
+            heading.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -58),
+            close.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
+            close.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            close.widthAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44),
+            pin.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
+            pin.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 20),
+            pin.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20),
+            go.heightAnchor.constraint(equalToConstant: 50),
+            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 14),
+            scroll.leadingAnchor.constraint(equalTo: safe.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: pin.topAnchor, constant: -9),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -14),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -28)
+        ])
+        let media = CatalogThumbnail(frame: .zero)
+        if self.post.canPreview && media.load(self.post, source: self.source) {
+            let frame = UIView()
+            stack.addArrangedSubview(frame)
+            frame.heightAnchor.constraint(equalTo: frame.widthAnchor, multiplier: 0.825).isActive = true
+            frame.clipsToBounds = true
+            frame.layer.cornerRadius = 18
+            media.isUserInteractionEnabled = false
+            media.translatesAutoresizingMaskIntoConstraints = false
+            frame.addSubview(media)
+            NSLayoutConstraint.activate([media.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
+                media.trailingAnchor.constraint(equalTo: frame.trailingAnchor), media.topAnchor.constraint(equalTo: frame.topAnchor),
+                media.bottomAnchor.constraint(equalTo: frame.bottomAnchor)])
+            if let play = self.play {
+                let button = CatalogAction("▶", color: .white) { [weak self] in self?.dismiss(animated: true, completion: play) }
+                button.accessibilityLabel = self.ru ? "Смотреть видео" : "Play video"
+                button.titleLabel?.font = .systemFont(ofSize: 23)
+                button.layer.cornerRadius = 26
+                button.backgroundColor = UIColor.black.withAlphaComponent(0.54)
+                button.translatesAutoresizingMaskIntoConstraints = false
+                frame.addSubview(button)
+                NSLayoutConstraint.activate([button.centerXAnchor.constraint(equalTo: frame.centerXAnchor),
+                    button.centerYAnchor.constraint(equalTo: frame.centerYAnchor), button.widthAnchor.constraint(equalToConstant: 52),
+                    button.heightAnchor.constraint(equalToConstant: 52)])
+            }
+            let stamp = CatalogStamp(frame: .zero)
+            stamp.display(self.post.duration)
+            stamp.translatesAutoresizingMaskIntoConstraints = false
+            frame.addSubview(stamp)
+            NSLayoutConstraint.activate([stamp.trailingAnchor.constraint(equalTo: frame.trailingAnchor, constant: -7),
+                stamp.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -7),stamp.heightAnchor.constraint(equalToConstant: 18),
+                stamp.widthAnchor.constraint(greaterThanOrEqualToConstant: 37)])
+        }
+        stack.addArrangedSubview(label(self.post.headline, 24, .bold, palette.itemPrimaryTextColor))
+        let text = self.post.body.flatMap { $0.isEmpty ? nil : $0 } ?? self.post.subtitle
+        if text != self.post.headline {
+            stack.addArrangedSubview(label(text, 16, .regular, palette.itemPrimaryTextColor))
+        }
+        if let code = self.post.code {
+            let text = [self.post.author, self.ru ? "Исходный код ↗" : "Source code ↗"].compactMap { $0 }.joined(separator: "  ·  ")
+            let link = CatalogAction(text, color: palette.itemAccentColor) { UIApplication.shared.open(code) }
+            link.contentHorizontalAlignment = .left
+            link.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+            link.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            stack.addArrangedSubview(link)
+        } else if let author = self.post.author {
+            stack.addArrangedSubview(label(author, 14, .medium, palette.itemSecondaryTextColor))
+        }
+        let rule = UIView()
+        rule.backgroundColor = palette.itemPlainSeparatorColor
+        rule.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
+        stack.addArrangedSubview(rule)
+        let metrics = UILabel()
+        metrics.attributedText = catalogMetrics(self.post, color: palette.itemSecondaryTextColor, ru: self.ru, size: 12)
+        let channel = label(self.source.sample ? "@designers" : self.source.title, 12, .regular, palette.itemSecondaryTextColor)
+        channel.textAlignment = .right
+        stack.addArrangedSubview(UIStackView(arrangedSubviews: [metrics, channel]))
+    }
+}
+
 final class CatalogRecentController: CatalogForm {
     private let number = UITextField()
     init(session: CatalogAdminSession) { super.init(session: session, title: session.t("Свежие", "Recent")) }
@@ -123,7 +292,22 @@ final class CatalogRecentController: CatalogForm {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let info = self.formLabel(self.t("Новые посты попадают сюда из ленты, даже если вы не выбрали раздел.", "New posts appear here automatically, even without a section."))
+        self.stack.spacing = 7
+        if self.navigationController == nil {
+            let title = self.formLabel(self.t("Свежие", "Recent"), size: 19, bold: true)
+            title.textAlignment = .center
+            let close = CatalogAction("×", color: self.secondary) { [weak self] in self?.dismiss(animated: true) }
+            close.titleLabel?.font = .systemFont(ofSize: 24, weight: .semibold)
+            close.accessibilityLabel = self.t("Закрыть", "Close")
+            let spacer = UIView()
+            let line = UIStackView(arrangedSubviews: [spacer,title,close])
+            spacer.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            close.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            line.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            self.stack.addArrangedSubview(line)
+        }
+        let info = self.formLabel(self.t("Здесь появятся последние посты из ленты, даже если вы не выбрали для них раздел.", "The latest posts appear here even if you don't choose a section."), size: 15)
+        info.textAlignment = .center
         info.textColor = self.secondary
         let less = CatalogAction("−", color: self.tone) { [weak self] in self?.step(-1) }
         let more = CatalogAction("+", color: self.tone) { [weak self] in self?.step(1) }
@@ -138,6 +322,7 @@ final class CatalogRecentController: CatalogForm {
         more.accessibilityLabel = self.t("На один больше", "One more")
         let title = self.t("Количество постов", "Number of posts")
         self.input(self.number, title, String(self.session.draft.recentLimit))
+        self.number.clearButtonMode = .never
         self.number.keyboardType = .numberPad
         self.number.textAlignment = .center
         self.number.font = .monospacedDigitSystemFont(ofSize: 24, weight: .semibold)
@@ -145,7 +330,16 @@ final class CatalogRecentController: CatalogForm {
         counter.alignment = .center
         let reset = CatalogAction(self.t("По умолчанию - 10 постов", "Reset to 10 posts"), color: self.tone) { [weak self] in self?.number.text = "10" }
         reset.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        self.panel([info, self.label(title), counter, reset])
+        let countTitle = self.formLabel(title, size: 15, bold: true)
+        countTitle.textAlignment = .center
+        counter.backgroundColor = self.paper
+        counter.layer.cornerRadius = 26
+        counter.isLayoutMarginsRelativeArrangement = true
+        counter.layoutMargins = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+        reset.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        for item in [info,countTitle,counter,reset] as [UIView] { self.stack.addArrangedSubview(item) }
+        self.hint.text = self.t("Изменения вступят в силу после публикации каталога", "Changes take effect when you publish the catalog.")
+        self.hint.font = .systemFont(ofSize: 12)
         self.primary.setTitle(self.t("Сохранить", "Save"), for: .normal)
         self.primary.action = { [weak self] in
             guard let self else { return }
@@ -155,7 +349,15 @@ final class CatalogRecentController: CatalogForm {
             }
             var board = self.session.draft
             board.recentLimit = Int(n)
-            self.saveAndReturn(board)
+            if self.navigationController != nil { self.saveAndReturn(board) }
+            else {
+                self.view.endEditing(true)
+                self.session.save(board) { [weak self] saved in
+                    guard let self, saved else { return }
+                    let parent = self.session.navigation?.topViewController as? CatalogStructureController
+                    self.dismiss(animated: true) { parent?.refresh() }
+                }
+            }
         }
     }
 
@@ -233,6 +435,17 @@ final class CatalogCardController: CatalogForm {
             button.backgroundColor = self.tone.withAlphaComponent(0.09)
             button.layer.borderColor = self.tone.cgColor
             button.accessibilityIdentifier = symbol
+            if let art = catalogIllustration(symbol) {
+                let image = UIImageView(image: art)
+                image.translatesAutoresizingMaskIntoConstraints = false
+                image.contentMode = .scaleAspectFit
+                button.setTitle(nil, for: .normal)
+                button.accessibilityLabel = symbol
+                button.addSubview(image)
+                NSLayoutConstraint.activate([image.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+                    image.centerYAnchor.constraint(equalTo: button.centerYAnchor), image.widthAnchor.constraint(equalToConstant: 39),
+                    image.heightAnchor.constraint(equalToConstant: 39)])
+            }
             if symbol == "+" { button.accessibilityLabel = self.t("Выбрать обложку из галереи", "Choose cover from photos") }
             button.action = { [weak self] in
                 guard let self else { return }

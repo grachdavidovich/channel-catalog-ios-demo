@@ -24,6 +24,7 @@ workflows:
     artifacts:
       - Shots/*.png
       - Shots/*.jpg
+      - Shots/manifest.json
   catalog-simulator:
     name: Channel Catalog - iPhone 17 Pro
     instance_type: mac_mini_m2

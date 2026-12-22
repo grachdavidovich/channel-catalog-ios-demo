@@ -4,98 +4,87 @@ import UIKit
 final class CatalogUITests: XCTestCase {
     @MainActor
     func testCatalog() {
-        continueAfterFailure = true
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
-        app.launch()
-        let pencil = app.buttons["Редактировать каталог"]
-        guard pencil.waitForExistence(timeout: 12) else { XCTFail("No catalog"); return }
-        let width = app.frame.width
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
         }
-        func button(_ prefix: String) -> XCUIElement {
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        func shot(_ name: String) {
+            let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            item.name = name
+            item.lifetime = .keepAlways
+            self.add(item)
+            print("CATQA screen",name)
         }
-        func record(_ name: String) {
-            let capture = XCUIScreen.main.screenshot()
-            let attachment = XCTAttachment(screenshot: capture)
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            self.add(attachment)
-            let image = capture.image
-            let w = Int(image.size.width), h = Int(image.size.height)
-            var bytes = [UInt8](repeating: 0, count: w * h * 4)
-            bytes.withUnsafeMutableBytes { raw in
-                let context = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                    bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-                context.draw(image.cgImage!, in: CGRect(origin: .zero, size: image.size))
-            }
-            func pixel(_ x: Int, _ y: Int) -> String {
-                let i = (w*y+x)*4
-                return String(format:"%02x%02x%02x",Int(bytes[i]),Int(bytes[i+1]),Int(bytes[i+2]))
-            }
-            let samples = stride(from: 180, to: h-40, by: 30).map { y in
-                "\(y):" + [25, Int(Double(w)*0.89),Int(Double(w)*0.95),w-3].map{pixel($0,y)}.joined(separator:"/")
-            }
-            print("CATQA \(name) \(w)x\(h) "+samples.joined(separator:" "))
+        func login() -> Bool {
+            app.launch()
+            let pencil = app.buttons["Редактировать каталог"]
+            guard pencil.waitForExistence(timeout: 12) else { shot("launch"); return false }
+            pencil.tap()
+            return app.cells.element(boundBy: 2).waitForExistence(timeout: 5)
         }
-        pencil.tap()
-        let eye = app.buttons["Предпросмотр"]
-        if eye.waitForExistence(timeout: 3) {
-            eye.tap()
-            record("beforeEdit")
-            at(190,215).tap()
-            let hourglass = app.buttons["⏳"]
-            if hourglass.waitForExistence(timeout: 2) {
-                hourglass.tap()
-                at(201,805).tap()
-                record("afterEdit")
-                print("CATQA preview",app.navigationBars.allElementsBoundByIndex.map{$0.identifier})
-            } else { print("CATQA no cover",app.buttons.allElementsBoundByIndex.map{$0.label}) }
-            at(29,84).tap()
-            let publish = app.buttons["Опубликовать каталог"]
-            if publish.isHittable { at(201,805).tap() }
+        func order() -> [String] {
+            (0..<3).map { app.cells.element(boundBy: $0).label }
         }
-        if !app.buttons["Каталог"].isHittable { app.launch() }
-        print("CATQA reader",app.buttons.allElementsBoundByIndex.prefix(3).map{$0.label})
-        let y: CGFloat = 262
-        at(330,y).press(forDuration: 0.35,thenDragTo:at(42,y),withVelocity:.slow,thenHoldForDuration:0.1)
-        let second = button("Голосовые в текст")
-        print("CATQA hero swipe", second.exists && second.isHittable)
-        if second.exists && second.isHittable {
-            at(175,y).tap()
-            record("feed")
-            print("CATQA feed",app.cells.allElementsBoundByIndex.filter{$0.isHittable}.map{String($0.label.prefix(30))})
-            at(285,140).tap()
-            print("CATQA hero return",second.exists && second.isHittable)
-        } else {
-            record("heroSwipe")
-            at(285,140).tap()
+        func move(_ from: Int, _ to: Int) {
+            let a = app.cells.element(boundBy: from).frame
+            let b = app.cells.element(boundBy: to).frame
+            let target = from > to ? b.minY+17 : b.maxY-17
+            print("CATQA center \(a.midX),\(a.midY) -> \(b.midX),\(target), row \(a)")
+            at(a.midX,a.midY).press(forDuration: 0.85, thenDragTo: at(b.midX,target), withVelocity: .slow, thenHoldForDuration: 0.45)
         }
+        guard login() else { XCTFail("No editor"); return }
+        let start = order()
+        print("CATQA start",start)
+        shot("01-admin")
+        move(2,1)
+        let changed = order()
+        print("CATQA moved",changed)
+        shot("02-drag")
+        app.terminate()
+        guard login() else { XCTFail("No editor after restart"); return }
+        let restored = order()
+        print("CATQA restart",restored)
+        shot("03-restart")
+        if restored[1] == "Свежие" { move(1,2) }
+        let end = order()
+        print("CATQA restored",end)
+        let recent = app.cells.element(boundBy: end[1] == "Свежие" ? 1 : 2).frame
+        at(recent.midX, recent.midY).tap()
+        if app.buttons["Сохранить"].waitForExistence(timeout: 3) {
+            shot("04-recent")
+            at(188,255).tap()
+        } else { shot("04-editor") }
+        let publish = app.buttons["Опубликовать каталог"]
+        if publish.isHittable { publish.tap() }
+        else { app.terminate(); app.launch() }
         let chats = app.buttons["Чаты"]
-        if chats.exists {
-            let cy = chats.frame.midY
-            at(width-50,cy).press(forDuration: 0.25,thenDragTo:at(40,cy))
-            print("CATQA sections",app.buttons["Деньги"].isHittable)
-        }
-        let fresh = button("Свежие")
-        if fresh.exists {
-            let fy = fresh.frame.maxY+70
-            let tree = button("Ёлка в профиле")
-            print("CATQA fresh before",tree.exists && tree.isHittable)
-            at(width-75,fy).press(forDuration:0.28,thenDragTo:at(38,fy))
-            print("CATQA recent swipe",tree.exists && tree.isHittable,button("Фильтр слов").isHittable)
-            at(85,fresh.frame.midY).tap()
-            let back = app.buttons["Вернуться в каталог"], list = app.buttons["Список"]
-            if back.exists && list.exists {
-                let top = back.frame.minY
-                let wasVisible = tree.exists && tree.isHittable
-                at(width*0.68,app.frame.height-118).press(forDuration:0.27,thenDragTo:at(width*0.68,255))
-                print("CATQA vertical",wasVisible,tree.exists && tree.isHittable,"back",top,back.frame.minY,back.isHittable,"list",list.isHittable)
-                if list.isHittable { list.tap(); print("CATQA list",list.isSelected) }
-                if back.isHittable { back.tap(); print("CATQA back",fresh.isHittable) }
-            } else { print("CATQA visible labels",app.buttons.allElementsBoundByIndex.map{$0.label}) }
-        }
+        if chats.waitForExistence(timeout: 5) {
+            print("CATQA role",app.buttons.firstMatch.label)
+            shot("05-home")
+            at(339,261).press(forDuration: 0.32, thenDragTo: at(40,261), withVelocity: .slow, thenHoldForDuration: 0.15)
+            _ = app.buttons["Голосовые в текст"].isHittable
+            shot("06-carousel")
+            if chats.isHittable { chats.tap() }
+            let back = app.buttons["Вернуться в каталог"]
+            if back.waitForExistence(timeout: 3) {
+                shot("07-grid")
+                at(360,192).tap()
+                shot("08-list")
+                at(309,192).tap()
+                at(100,300).tap()
+                let open = app.buttons["Открыть в ленте"]
+                if open.waitForExistence(timeout: 2) {
+                    shot("09-post")
+                    open.tap()
+                }
+                _ = app.cells.firstMatch.waitForExistence(timeout: 3)
+                shot("10-feed")
+            } else { shot("07-other") }
+        } else { shot("05-other") }
+        XCTAssertEqual(start, ["Карусель","Разделы","Свежие"])
+        XCTAssertEqual(changed, ["Карусель","Свежие","Разделы"])
+        XCTAssertEqual(restored, changed)
+        XCTAssertEqual(end, start)
     }
 }

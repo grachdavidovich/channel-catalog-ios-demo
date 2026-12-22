@@ -167,6 +167,25 @@ final class CatalogBanner: UIControl {
     }
 }
 
+class CatalogScrollView: UIScrollView {
+    override func touchesShouldCancel(in view: UIView) -> Bool {
+        // A drag can start after UIKit has already highlighted a card.
+        if view is CatalogBanner || view is CatalogPostButton || view is UIButton { return true }
+        return super.touchesShouldCancel(in: view)
+    }
+}
+
+final class CatalogRail: CatalogScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === self.panGestureRecognizer {
+            let distance = self.panGestureRecognizer.translation(in: self)
+            let motion = distance == .zero ? self.panGestureRecognizer.velocity(in: self) : distance
+            guard self.contentSize.width > self.bounds.width, abs(motion.x) > abs(motion.y) else { return false }
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
 final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     static let barHeight: CGFloat = 48.0
     let source: CatalogSource
@@ -177,14 +196,15 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private let manage = UIButton(type: .system)
     var didPublish: (() -> Void)?
     private var headerHeight: CGFloat { self.preview ? 0.0 : Self.barHeight }
-    private let sectionRail = UIScrollView()
+    private let sectionRail = CatalogRail()
     private var collections: [(CatalogSection, UIButton, [CatalogPostButton])] = []
     private let tabs: UISegmentedControl
     private let header = UIView()
-    private let scroll = UIScrollView()
-    private let hero = UIScrollView()
+    private let body = UIView()
+    private let scroll = CatalogScrollView()
+    private let hero = CatalogRail()
     private let pages = UIPageControl()
-    private let fresh = UIScrollView()
+    private let fresh = CatalogRail()
     private let sectionsTitle = UILabel()
     private let recentButton = UIButton(type: .system)
     private let back = UIButton(type: .system)
@@ -232,8 +252,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.mode.addTarget(self, action: #selector(self.changeMode), for: .valueChanged)
         self.addSubview(self.header)
         self.header.addSubview(self.tabs)
-        self.addSubview(self.scroll)
-        self.scroll.isHidden = true
+        self.addSubview(self.body)
+        self.body.isHidden = true
+        self.body.clipsToBounds = true
+        self.body.addSubview(self.scroll)
+        self.body.addSubview(self.back)
+        self.body.addSubview(self.mode)
         self.scroll.alwaysBounceVertical = true
         self.scroll.showsVerticalScrollIndicator = false
         self.hero.isPagingEnabled = true
@@ -241,6 +265,8 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         for rail in [self.hero, self.fresh, self.sectionRail] {
             rail.showsHorizontalScrollIndicator = false
             rail.isDirectionalLockEnabled = true
+            rail.scrollsToTop = false
+            self.scroll.panGestureRecognizer.require(toFail: rail.panGestureRecognizer)
         }
         if #available(iOS 11.0, *) {
             for list in [self.scroll, self.fresh, self.hero, self.sectionRail] {
@@ -263,7 +289,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.back.addTarget(self, action: #selector(self.home), for: .touchUpInside)
         self.recentButton.addTarget(self, action: #selector(self.selectRecent), for: .touchUpInside)
         let children: [UIView] = [self.hero, self.pages, self.fresh, self.sectionsTitle, self.sectionRail,
-                                  self.recentButton, self.back, self.mode, self.notice]
+                                  self.recentButton, self.notice]
         for view in children { self.scroll.addSubview(view) }
         self.applyColors()
         if self.preview {
@@ -307,6 +333,13 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         else { self.displayCatalog(true, animated: false) }
     }
 
+    func updatePreview(_ draft: CatalogBoard) {
+        guard self.preview, self.board != draft else { return }
+        self.board = draft
+        if let section = self.section { self.section = draft.group(section.id) }
+        self.subscribe()
+    }
+
     func updateAccess() {
         let hidden = self.preview || !self.source.rights.manage
         guard hidden != self.manage.isHidden else { return }
@@ -335,7 +368,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
     private func applyColors() {
         let palette = self.theme.list
         self.header.backgroundColor = palette.plainBackgroundColor.withAlphaComponent(0.96)
-        self.scroll.backgroundColor = palette.plainBackgroundColor
+        self.body.backgroundColor = palette.plainBackgroundColor
         self.sectionsTitle.textColor = palette.itemPrimaryTextColor
         self.manage.tintColor = palette.itemAccentColor
         self.notice.textColor = palette.itemSecondaryTextColor
@@ -366,9 +399,9 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.visibilityChanged?(visible)
         let animate = animated && !UIAccessibility.isReduceMotionEnabled
         if visible {
-            self.scroll.isHidden = false
-            self.scroll.alpha = animate ? 0.0 : 1.0
-            self.scroll.transform = animate ? CGAffineTransform(translationX: 0.0, y: 14.0) : .identity
+            self.body.isHidden = false
+            self.body.alpha = animate ? 0.0 : 1.0
+            self.body.transform = animate ? CGAffineTransform(translationX: 0.0, y: 14.0) : .identity
             self.subscribe()
         } else {
             self.history = nil
@@ -376,12 +409,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         UIView.animate(withDuration: animate ? 0.32 : 0.0, delay: 0.0,
                        usingSpringWithDamping: 0.9, initialSpringVelocity: 0.0,
                        options: [.beginFromCurrentState, .allowUserInteraction], animations: {
-            self.scroll.alpha = visible ? 1.0 : 0.0
-            self.scroll.transform = visible ? .identity : CGAffineTransform(translationX: 0.0, y: 10.0)
+            self.body.alpha = visible ? 1.0 : 0.0
+            self.body.transform = visible ? .identity : CGAffineTransform(translationX: 0.0, y: 10.0)
         }, completion: { [weak self] _ in
             guard let self, !self.showCatalog else { return }
-            self.scroll.isHidden = true
-            self.scroll.transform = .identity
+            self.body.isHidden = true
+            self.body.transform = .identity
             // Discard the snapshot when returning to the feed. A removed post
             // must not flash on screen on the next visit.
             self.posts.removeAll()
@@ -453,9 +486,11 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                 self.hero.addSubview(card)
                 self.featured.append(card)
             }
-            self.heroIndex = min(self.heroIndex, max(0, self.featured.count - 1))
             self.pages.numberOfPages = self.featured.count
-            self.pages.currentPage = self.heroIndex
+            if !self.featured.isEmpty {
+                self.heroIndex = min(self.heroIndex, self.featured.count - 1)
+                self.pages.currentPage = self.heroIndex
+            }
             for (i, group) in self.board.sections.enumerated() where !self.matching(group.ids).isEmpty {
                 let button = UIButton(type: .custom)
                 button.tag = i
@@ -554,12 +589,12 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.layoutIfNeeded()
         self.scroll.setContentOffset(CGPoint(x: 0.0, y: min(offset, max(0, self.scroll.contentSize.height - self.scroll.bounds.height))), animated: false)
         if !UIAccessibility.isReduceMotionEnabled {
-            self.scroll.alpha = 0.0
-            self.scroll.transform = CGAffineTransform(translationX: self.section == nil ? -22.0 : 22.0, y: 0.0)
+            self.body.alpha = 0.0
+            self.body.transform = CGAffineTransform(translationX: self.section == nil ? -22.0 : 22.0, y: 0.0)
             UIView.animate(withDuration: 0.32, delay: 0.0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0.0,
                            options: [.allowUserInteraction, .beginFromCurrentState], animations: {
-                self.scroll.alpha = 1.0
-                self.scroll.transform = .identity
+                self.body.alpha = 1.0
+                self.body.transform = .identity
             }, completion: nil)
         }
         let focus: UIView = self.section == nil ? self.scroll : self.back
@@ -588,11 +623,13 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         self.header.frame = CGRect(x: 0.0, y: 0.0, width: w, height: self.headerHeight)
         self.tabs.frame = CGRect(x: 15.0, y: 6.0, width: w - (self.manage.isHidden ? 30.0 : 68.0), height: 35.0)
         self.manage.frame = CGRect(x: w - 50, y: 1, width: 44, height: 45)
-        self.scroll.bounds.size = CGSize(width: w, height: h)
-        self.scroll.center = CGPoint(x: w * 0.5, y: self.headerHeight + h * 0.5)
+        self.body.bounds.size = CGSize(width: w, height: h)
+        self.body.center = CGPoint(x: w * 0.5, y: self.headerHeight + h * 0.5)
         guard self.showCatalog else { return }
 
         let detail = self.section != nil
+        let controlsHeight: CGFloat = detail ? 50 : 0
+        self.scroll.frame = CGRect(x: 0, y: controlsHeight, width: w, height: max(0, h - controlsHeight))
         let empty = detail ? self.cards.isEmpty : self.posts.isEmpty
         let width = w - 32.0
         let row: CGFloat = 84.0
@@ -610,7 +647,6 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
             let switchWidth = min(158.0, width * 0.5)
             self.mode.frame = CGRect(x: w - switchWidth - 16.0, y: y, width: switchWidth, height: 34.0)
             self.back.frame = CGRect(x: 16.0, y: y - 5.0, width: width - switchWidth - 8.0, height: 44.0)
-            y += 50.0
         } else {
             for block in self.board.blocks {
                 switch block.id {
@@ -623,7 +659,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
                     for (i, card) in self.featured.enumerated() {
                         card.frame = CGRect(x: step * CGFloat(i) + 6, y: 0, width: width, height: height)
                     }
-                    if !self.hero.isDragging && !self.hero.isDecelerating {
+                    if !self.hero.isTracking && !self.hero.isDragging && !self.hero.isDecelerating {
                         self.hero.contentOffset = CGPoint(x: CGFloat(index) * step, y: 0)
                     }
                     self.pages.frame = CGRect(x: 16, y: y + height, width: width, height: 31)
@@ -668,7 +704,7 @@ final class ChannelCatalogView: UIView, UIScrollViewDelegate {
         if empty {
             self.notice.text = self.loaded ? (self.ru ? "Нет доступных публикаций" : "No posts available")
                                           : (self.ru ? "Загрузка публикаций…" : "Loading posts…")
-            self.notice.frame = CGRect(x: 16.0, y: max(y, (h - 70.0) * 0.5), width: width, height: 70.0)
+            self.notice.frame = CGRect(x: 16.0, y: max(y, (self.scroll.bounds.height - 70.0) * 0.5), width: width, height: 70.0)
         }
         let list = !detail || self.isList
         let cellWidth = list ? width : floor((width - 12.0) * 0.5)

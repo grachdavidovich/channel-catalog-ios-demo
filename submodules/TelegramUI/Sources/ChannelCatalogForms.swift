@@ -6,7 +6,7 @@ class CatalogForm: CatalogPage, UIImagePickerControllerDelegate, UINavigationCon
     private var onMedia: ((UIImage?, URL?) -> Void)?
 
     init(session: CatalogAdminSession, title: String) {
-        super.init(session, title: title, content: UIScrollView())
+        super.init(session, title: title, content: CatalogScrollView())
     }
     required init?(coder: NSCoder) { return nil }
 
@@ -173,7 +173,7 @@ final class CatalogRecentController: CatalogForm {
 }
 
 final class CatalogCardController: CatalogForm {
-    private let post: CatalogPost?
+    let post: CatalogPost?
     private let fallback: String
     private var card: CatalogCard
     private var targets: Set<String>
@@ -210,7 +210,9 @@ final class CatalogCardController: CatalogForm {
         if self.post != nil { self.eye(#selector(self.preview)) }
         self.stack.addArrangedSubview(self.banner)
         self.banner.heightAnchor.constraint(equalToConstant: 186).isActive = true
-        let scroll = UIScrollView()
+        let scroll = CatalogRail()
+        scroll.scrollsToTop = false
+        self.content.panGestureRecognizer.require(toFail: scroll.panGestureRecognizer)
         scroll.showsHorizontalScrollIndicator = false
         scroll.heightAnchor.constraint(equalToConstant: 57).isActive = true
         self.covers.spacing = 8
@@ -302,13 +304,13 @@ final class CatalogCardController: CatalogForm {
         self.banner.addSubview(preview)
     }
 
-    private func editedBoard() -> CatalogBoard {
+    func editedBoard() -> CatalogBoard {
         var board = self.session.draft
         if let post = self.post { board.assign(post.id, card: self.card, targets: self.targets) }
         return board
     }
 
-    @objc private func preview() { self.session.preview(self.editedBoard()) }
+    @objc private func preview() { self.session.preview(editing: self) }
 
     private func save() {
         if let done = self.done {

@@ -241,6 +241,8 @@ private final class FeedCell: UITableViewCell {
         self.image.contentMode = .scaleAspectFill
         self.image.layer.cornerRadius = 10
         self.image.clipsToBounds = true
+        self.image.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        self.image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         self.play.tintColor = .white
         self.play.layer.shadowOpacity = 0.4
         self.play.layer.shadowRadius = 6
@@ -259,11 +261,12 @@ private final class FeedCell: UITableViewCell {
             self.bubble.addArrangedSubview(child)
         }
         let height = self.image.heightAnchor.constraint(equalTo: self.image.widthAnchor, multiplier: 0.66)
-        height.priority = .defaultHigh
+        height.priority = UILayoutPriority(999)
         let width = self.bubble.widthAnchor.constraint(equalTo: self.contentView.widthAnchor, multiplier: 0.90)
-        width.priority = .defaultHigh
+        width.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             self.bubble.leadingAnchor.constraint(equalTo: self.contentView.leadingAnchor, constant: 10),
+            self.bubble.trailingAnchor.constraint(lessThanOrEqualTo: self.contentView.trailingAnchor, constant: -10),
             self.bubble.topAnchor.constraint(equalTo: self.contentView.topAnchor, constant: 5),
             self.bubble.bottomAnchor.constraint(equalTo: self.contentView.bottomAnchor, constant: -5),
             self.bubble.widthAnchor.constraint(lessThanOrEqualToConstant: 470), width, height,

@@ -192,17 +192,19 @@ final class CatalogAdminSession {
         }
     }
 
-    func save(_ board: CatalogBoard, requiresPost: Bool = false, completion: (() -> Void)? = nil) {
-        let redraw: () -> Void = { [weak self] in
-            (self?.navigation?.topViewController as? CatalogStructureController)?.refresh()
+    func save(_ board: CatalogBoard, requiresPost: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        let finish: (Bool) -> Void = { [weak self] saved in
+            if let completion {
+                completion(saved)
+            } else {
+                (self?.navigation?.topViewController as? CatalogStructureController)?.refresh()
+            }
         }
-        self.authorize(post: requiresPost, denied: redraw) { [weak self] in
+        self.authorize(post: requiresPost, denied: { finish(false) }) { [weak self] in
             guard let self else { return }
             var next = self.document
             next.draft = board
-            guard self.store(next) else { redraw(); return }
-            redraw()
-            completion?()
+            finish(self.store(next))
         }
     }
 
@@ -219,22 +221,41 @@ final class CatalogAdminSession {
         }
     }
 
-    func preview(_ board: CatalogBoard) {
-        guard let host = self.host, self.access.manage, self.cached.manage else { return }
-        let screen = UIViewController()
+    func preview(editing: CatalogCardController? = nil) {
+        guard self.host != nil, self.access.manage, self.cached.manage else { return }
+        let screen = CatalogPreviewController()
         screen.title = self.t("Предпросмотр", "Preview")
         screen.view.backgroundColor = self.theme.list.plainBackgroundColor
-        let view = ChannelCatalogView(source: self.source, theme: self.theme, russian: self.ru, preview: board)
+        let view = ChannelCatalogView(source: self.source, theme: self.theme, russian: self.ru,
+                                      preview: editing?.editedBoard() ?? self.draft)
         view.translatesAutoresizingMaskIntoConstraints = false
         screen.view.addSubview(view)
         let safe = screen.view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([view.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             view.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             view.topAnchor.constraint(equalTo: safe.topAnchor), view.bottomAnchor.constraint(equalTo: safe.bottomAnchor)])
-        view.openPost = { [weak self] id in
-            guard let self, let post = self.post(id) else { return }
+        screen.refresh = { [weak self, weak view, weak editing] in
+            guard let self else { return }
+            view?.updatePreview(editing?.editedBoard() ?? self.draft)
+        }
+        view.openPost = { [weak self, weak editing] id in
+            guard let self else { return }
+            if editing?.post?.id == id {
+                self.navigation?.popViewController(animated: true)
+                return
+            }
+            guard let post = self.post(id) else { return }
             self.navigation?.pushViewController(CatalogCardController(session: self, post: post), animated: true)
         }
         self.navigation?.pushViewController(screen, animated: true)
+    }
+}
+
+private final class CatalogPreviewController: UIViewController {
+    var refresh: (() -> Void)?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.refresh?()
     }
 }

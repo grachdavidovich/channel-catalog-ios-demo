@@ -147,7 +147,9 @@ class CatalogPage: UIViewController {
     }
 
     func saveAndReturn(_ board: CatalogBoard) {
-        self.session.save(board) { [weak self] in self?.navigationController?.popViewController(animated: true) }
+        self.session.save(board) { [weak self] saved in
+            if saved { self?.navigationController?.popViewController(animated: true) }
+        }
     }
 }
 
@@ -211,19 +213,27 @@ class CatalogTablePage: CatalogPage, UITableViewDelegate, UITableViewDataSource 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 84.0 }
 }
 
-final class CatalogStructureController: CatalogTablePage {
+final class CatalogStructureController: CatalogTablePage, UITableViewDragDelegate, UITableViewDropDelegate {
     enum Page { case sections, dashboard, posts(String) }
     private let page: Page
+    // UIKit needs the new order synchronously, while Telegram may still be checking permissions.
+    private var pendingOrder: CatalogBoard?
+    private var displayedBoard: CatalogBoard { self.pendingOrder ?? self.session.draft }
+    private var needsRefresh = false
     private var groups: [CatalogSection] {
         switch self.page {
-        case .sections: return self.session.draft.sections
-        case .dashboard: return self.session.draft.blocks
+        case .sections: return self.displayedBoard.sections
+        case .dashboard: return self.displayedBoard.blocks
         case .posts: return []
         }
     }
     private var ids: [Int32] {
-        if case let .posts(id) = self.page { return self.session.draft.group(id)?.ids ?? [] }
+        if case let .posts(id) = self.page { return self.displayedBoard.group(id)?.ids ?? [] }
         return []
+    }
+    private var movableCount: Int {
+        if case .posts = self.page { return self.ids.count }
+        return self.groups.count
     }
     private var addingBlock: Bool {
         if case .dashboard = self.page { return true }
@@ -248,6 +258,9 @@ final class CatalogStructureController: CatalogTablePage {
         super.viewDidLoad()
         self.eye(#selector(self.preview))
         self.table.allowsSelectionDuringEditing = true
+        self.table.dragDelegate = self
+        self.table.dropDelegate = self
+        self.table.dragInteractionEnabled = true
         self.table.setEditing(true, animated: false)
         self.tools.axis = .vertical
         self.tools.alignment = .fill
@@ -284,7 +297,7 @@ final class CatalogStructureController: CatalogTablePage {
             self.compose = compose
             self.tools.addArrangedSubview(bar)
             self.primary.setTitle(self.t("Опубликовать каталог", "Publish catalog"), for: .normal)
-            self.hint.text = self.t("Изменения видны только на этом устройстве. В ленте не появится новый пост.", "Changes stay on this device. Nothing will be posted to the feed.")
+            self.hint.text = self.t("Удерживайте блок, чтобы переместить его. Изменения видны только на этом устройстве. В ленте не появится новый пост.", "Hold a block to move it. Changes stay on this device. Nothing will be posted to the feed.")
             self.primary.action = { [weak self] in self?.session.publish() }
         case let .posts(id):
             self.tools.addArrangedSubview(CatalogAction(self.t("＋ Добавить посты", "＋ Add posts"), color: self.tone) { [weak self] in self?.archive(id) })
@@ -309,10 +322,15 @@ final class CatalogStructureController: CatalogTablePage {
     func refresh() {
         guard self.isViewLoaded else { return }
         self.compose?.isHidden = !self.session.canPost
+        guard self.pendingOrder == nil, !self.table.hasActiveDrag, !self.table.hasUncommittedUpdates else {
+            self.needsRefresh = true
+            return
+        }
+        self.needsRefresh = false
         self.table.reloadData()
     }
 
-    @objc private func preview() { self.session.preview(self.session.draft) }
+    @objc private func preview() { self.session.preview() }
 
     private func archive(_ group: String?) {
         self.navigationController?.pushViewController(CatalogArchiveController(session: self.session, group: group), animated: true)
@@ -337,22 +355,58 @@ final class CatalogStructureController: CatalogTablePage {
     @objc func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
 
     @objc func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool {
-        if case .posts = self.page { return true }
-        return indexPath.row < self.groups.count
+        self.movableCount > 1 && indexPath.row < self.movableCount
     }
 
     @objc func tableView(_ tableView: UITableView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath,
                    toProposedIndexPath proposedDestinationIndexPath: IndexPath) -> IndexPath {
-        if case .posts = self.page { return proposedDestinationIndexPath }
-        return IndexPath(row: max(0, min(self.groups.count - 1, proposedDestinationIndexPath.row)), section: 0)
+        IndexPath(row: max(0, min(self.movableCount - 1, proposedDestinationIndexPath.row)), section: 0)
+    }
+
+    func tableView(_ tableView: UITableView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
+        guard self.pendingOrder == nil, self.tableView(tableView, canMoveRowAt: indexPath) else { return [] }
+        let item = UIDragItem(itemProvider: NSItemProvider())
+        item.localObject = indexPath
+        return [item]
+    }
+
+    func tableView(_ tableView: UITableView, dragSessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool {
+        true
+    }
+
+    func tableView(_ tableView: UITableView, canHandle session: UIDropSession) -> Bool {
+        tableView.hasActiveDrag && session.localDragSession != nil && session.items.count == 1
+    }
+
+    func tableView(_ tableView: UITableView, dropSessionDidUpdate session: UIDropSession,
+                   withDestinationIndexPath destinationIndexPath: IndexPath?) -> UITableViewDropProposal {
+        guard self.pendingOrder == nil, self.tableView(tableView, canHandle: session) else {
+            return UITableViewDropProposal(operation: .cancel)
+        }
+        return UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
+    }
+
+    func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
+        // UIKit routes a single local move to moveRowAt. Other drops are not accepted.
+    }
+
+    func tableView(_ tableView: UITableView, dragSessionDidEnd session: UIDragSession) {
+        self.refreshAfterMove()
+    }
+
+    private func refreshAfterMove() {
+        guard self.needsRefresh else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.needsRefresh else { return }
+            self.refresh()
+        }
     }
 
     @objc func tableView(_ tableView: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
         let a = sourceIndexPath.row, b = destinationIndexPath.row
-        guard a != b else { return }
+        guard a != b, self.pendingOrder == nil, (0..<self.movableCount).contains(a), (0..<self.movableCount).contains(b) else { return }
         var board = self.session.draft
         func move<T>(_ items: inout [T]) {
-            guard items.indices.contains(a), items.indices.contains(b) else { return }
             let item = items.remove(at: a)
             items.insert(item, at: b)
         }
@@ -361,7 +415,13 @@ final class CatalogStructureController: CatalogTablePage {
         case .sections: move(&board.sections)
         case let .posts(id): board.update(id) { move(&$0.ids) }
         }
-        self.session.save(board)
+        self.pendingOrder = board
+        self.session.save(board) { [weak self] saved in
+            guard let self else { return }
+            self.pendingOrder = nil
+            if !saved { self.needsRefresh = true }
+            self.refreshAfterMove()
+        }
     }
 
     private func height(_ group: CatalogSection) -> CGFloat {

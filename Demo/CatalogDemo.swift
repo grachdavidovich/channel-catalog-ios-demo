@@ -117,7 +117,7 @@ private final class DesignersController: UIViewController, UITableViewDataSource
         self.feed.dataSource = self
         self.feed.delegate = self
         self.feed.separatorStyle = .none
-        self.feed.estimatedRowHeight = 350
+        self.feed.estimatedRowHeight = 480
         self.feed.rowHeight = UITableView.automaticDimension
         self.feed.contentInsetAdjustmentBehavior = .never
         self.feed.register(FeedCell.self, forCellReuseIdentifier: "post")
@@ -171,6 +171,7 @@ private final class DesignersController: UIViewController, UITableViewDataSource
         ])
 
         self.catalog.visibilityChanged = { [weak self] visible in
+            if visible { self?.focus = nil }
             self?.feed.accessibilityElementsHidden = visible
             self?.feed.scrollsToTop = !visible
         }
@@ -180,6 +181,16 @@ private final class DesignersController: UIViewController, UITableViewDataSource
             return { [weak self] in self?.play(url) }
         }
         self.catalog.originalURL = { id in id > 0 ? URL(string: "https://t.me/designers/\(id)") : nil }
+        self.catalog.feedSnapshot = { [weak self] in self?.feed.snapshotView(afterScreenUpdates: false) }
+        self.catalog.feedMedia = { [weak self] id in
+            guard let self else { return nil }
+            for case let cell as FeedCell in self.feed.visibleCells where cell.postId == id {
+                if let media = cell.mediaView, self.feed.bounds.intersects(media.convert(media.bounds, to: self.feed)) {
+                    return media
+                }
+            }
+            return nil
+        }
         self.catalog.openPost = { [weak self] id in self?.showPost(id) }
         self.catalog.didPublish = { [weak self] in
             self?.chooseRole(admin: false)
@@ -190,7 +201,7 @@ private final class DesignersController: UIViewController, UITableViewDataSource
             self.needsLatest = true
             self.feed.reloadData()
             self.view.setNeedsLayout()
-            self.catalog.displayPublished(self.source.published)
+            self.catalog.displayPublished(self.source.published, newPost: true)
         }
         self.catalog.displayPublished(self.source.published)
     }
@@ -209,8 +220,8 @@ private final class DesignersController: UIViewController, UITableViewDataSource
     private func updateRole() {
         let admin = self.source.isAdmin
         let name = admin ? "Админ" : "Подписчик"
-        self.roleName.text = "@designers  ·  " + name + " ⌄"
-        self.role.accessibilityLabel = "Роль в демо, " + name
+        self.roleName.text = "@designers"
+        self.role.accessibilityLabel = "Telegram Designers, роль в демо, " + name
         self.role.menu = UIMenu(title: "Демо на этом устройстве", children: [
             UIAction(title: "Админ", image: UIImage(systemName: "square.and.pencil"), state: admin ? .on : .off) { [weak self] _ in
                 self?.chooseRole(admin: true)
@@ -233,15 +244,35 @@ private final class DesignersController: UIViewController, UITableViewDataSource
         self.needsLatest = false
         let path = IndexPath(row: self.source.posts.count - 1 - index, section: 0)
         self.focus = id
-        self.feed.scrollToRow(at: path, at: .middle, animated: false)
-        self.feed.layoutIfNeeded()
-        DispatchQueue.main.asyncAfter(deadline: .now() + (UIAccessibility.isReduceMotionEnabled ? 0 : 0.28)) { [weak self] in
+        // First pass realizes self-sizing rows. Align again with the measured heights.
+        UIView.performWithoutAnimation {
+            self.feed.layoutIfNeeded()
+            self.feed.scrollToRow(at: path, at: .top, animated: false)
+            self.feed.layoutIfNeeded()
+            self.alignPost(path, id: id)
+        }
+        DispatchQueue.main.async { [weak self] in self?.alignPost(path, id: id) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (CatalogMotion.enabled ? 0.58 : 0)) { [weak self] in
             guard let self, self.focus == id, let cell = self.feed.cellForRow(at: path) as? FeedCell,
                   cell.postId == id else { return }
             cell.highlightPost()
             UIAccessibility.post(notification: .layoutChanged, argument: cell)
         }
     }
+
+    private func alignPost(_ path: IndexPath, id: Int32) {
+        guard self.focus == id, !self.feed.isTracking, !self.feed.isDragging,
+              self.source.posts.indices.contains(path.row), self.post(path).id == id else { return }
+        self.feed.layoutIfNeeded()
+        let maxY = max(0, self.feed.contentSize.height-self.feed.bounds.height)
+        let y = min(maxY, max(0, self.feed.rectForRow(at: path).minY))
+        if abs(self.feed.contentOffset.y-y) > 0.5 {
+            self.feed.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            self.feed.layoutIfNeeded()
+        }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { self.focus = nil }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { self.source.posts.count }
 
@@ -269,6 +300,7 @@ private final class DesignersController: UIViewController, UITableViewDataSource
 private final class FeedCell: UITableViewCell {
     private let bubble = UIStackView()
     private let image = UIImageView()
+    var mediaView: UIView? { self.image.isHidden ? nil : self.image }
     private let play = UIImageView(image: UIImage(systemName: "play.circle.fill"))
     private let headline = UILabel()
     private let body = UILabel()
@@ -282,7 +314,7 @@ private final class FeedCell: UITableViewCell {
         self.selectionStyle = .none
         self.backgroundColor = .clear
         self.bubble.axis = .vertical
-        self.bubble.spacing = 6
+        self.bubble.spacing = 8
         self.bubble.isLayoutMarginsRelativeArrangement = true
         self.bubble.layoutMargins = UIEdgeInsets(top: 8, left: 9, bottom: 10, right: 9)
         self.bubble.layer.cornerRadius = 18
@@ -320,9 +352,9 @@ private final class FeedCell: UITableViewCell {
         self.play.layer.shadowOffset = .zero
         self.play.translatesAutoresizingMaskIntoConstraints = false
         self.image.addSubview(self.play)
-        self.headline.font = .systemFont(ofSize: 17, weight: .semibold)
+        self.headline.font = .systemFont(ofSize: 17.5, weight: .semibold)
         self.headline.numberOfLines = 0
-        self.body.font = .systemFont(ofSize: 16)
+        self.body.font = .systemFont(ofSize: 16.5)
         self.body.numberOfLines = 0
         self.footer.font = .systemFont(ofSize: 12)
         self.footer.textAlignment = .left
@@ -367,7 +399,9 @@ private final class FeedCell: UITableViewCell {
         self.image.isHidden = self.image.image == nil && !video
         self.play.isHidden = !video
         self.headline.text = post.title
-        self.body.text = post.message.body
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 2
+        self.body.attributedText = NSAttributedString(string: post.message.body, attributes: [.paragraphStyle: paragraph])
         self.body.isHidden = post.message.body.isEmpty
         self.day.text = post.caption.components(separatedBy: "   ·   ").first
         self.stamp.display(post.duration)

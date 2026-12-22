@@ -116,13 +116,21 @@ class CatalogForm: CatalogPage, UIImagePickerControllerDelegate, UINavigationCon
     }
 }
 
-final class CatalogPostSheet: UIViewController {
+final class CatalogPostSheet: UIViewController, UIGestureRecognizerDelegate {
     let post: CatalogPost
     let source: CatalogSource
     let theme: CatalogTheme
     let ru: Bool
     let section: String
-    var open: (() -> Void)?
+    weak var origin: UIView?
+    var open: (() -> UIView?)?
+    private let blur = UIVisualEffectView(effect: nil)
+    private let dim = UIControl()
+    private let panel = UIView()
+    private let scroll = CatalogScrollView()
+    private weak var artwork: UIView?
+    private var appeared = false
+    private var closing = false
     var play: (() -> Void)?
     var original: URL?
 
@@ -133,14 +141,7 @@ final class CatalogPostSheet: UIViewController {
         self.ru = ru
         self.section = section
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .pageSheet
-        if #available(iOS 15.0, *), let sheet = self.sheetPresentationController {
-            sheet.prefersGrabberVisible = true
-            sheet.preferredCornerRadius = 30
-            if #available(iOS 16.0, *) {
-                sheet.detents = [.custom { $0.maximumDetentValue * 0.94 }, .large()]
-            }
-        }
+        self.modalPresentationStyle = .overFullScreen
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -148,7 +149,42 @@ final class CatalogPostSheet: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let palette = self.theme.list
-        self.view.backgroundColor = palette.plainBackgroundColor
+        self.view.backgroundColor = .clear
+        self.view.accessibilityViewIsModal = true
+        self.panel.layer.cornerRadius = 30
+        if #available(iOS 13.0, *) { self.panel.layer.cornerCurve = .continuous }
+        self.panel.clipsToBounds = true
+        self.panel.backgroundColor = palette.plainBackgroundColor.withAlphaComponent(1)
+        self.dim.backgroundColor = UIColor.black.withAlphaComponent(0.27)
+        self.dim.alpha = 0
+        self.dim.isAccessibilityElement = false
+        self.dim.addTarget(self, action: #selector(self.closeSheet), for: .touchUpInside)
+        let grip = UIView()
+        grip.backgroundColor = palette.itemSecondaryTextColor.withAlphaComponent(0.42)
+        grip.layer.cornerRadius = 2
+        grip.translatesAutoresizingMaskIntoConstraints = false
+        self.panel.addSubview(grip)
+        for layer in [self.blur,self.dim] as [UIView] {
+            layer.frame = self.view.bounds
+            layer.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+            self.view.addSubview(layer)
+        }
+        self.panel.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(self.panel)
+        let area = self.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            self.panel.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 7),
+            self.panel.trailingAnchor.constraint(equalTo: area.trailingAnchor, constant: -7),
+            self.panel.topAnchor.constraint(equalTo: area.topAnchor, constant: 36),
+            self.panel.bottomAnchor.constraint(equalTo: self.view.bottomAnchor, constant: -8),
+            grip.topAnchor.constraint(equalTo: self.panel.topAnchor, constant: 8),
+            grip.centerXAnchor.constraint(equalTo: self.panel.centerXAnchor),
+            grip.widthAnchor.constraint(equalToConstant: 40), grip.heightAnchor.constraint(equalToConstant: 4)
+        ])
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(self.pull(_:)))
+        pan.delegate = self
+        self.panel.addGestureRecognizer(pan)
+        self.scroll.panGestureRecognizer.require(toFail: pan)
         let date = DateFormatter()
         date.locale = Locale(identifier: self.ru ? "ru_RU" : "en_US")
         date.setLocalizedDateFormatFromTemplate("d MMMM yyyy")
@@ -167,7 +203,7 @@ final class CatalogPostSheet: UIViewController {
         day.textAlignment = .center
         let heading = UIStackView(arrangedSubviews: [title,day])
         heading.axis = .vertical
-        let close = CatalogAction("×", color: palette.itemSecondaryTextColor) { [weak self] in self?.dismiss(animated: true) }
+        let close = CatalogAction("×", color: palette.itemSecondaryTextColor) { [weak self] in self?.closeSheet() }
         close.accessibilityLabel = self.ru ? "Закрыть" : "Close"
         close.titleLabel?.font = .systemFont(ofSize: 24, weight: .semibold)
         if let icon = catalogIcon("xmark.circle.fill", 24) {
@@ -175,7 +211,7 @@ final class CatalogPostSheet: UIViewController {
             close.setImage(icon, for: .normal)
             close.tintColor = palette.itemSecondaryTextColor
         }
-        let scroll = CatalogScrollView()
+        let scroll = self.scroll
         scroll.alwaysBounceVertical = true
         let stack = UIStackView()
         stack.axis = .vertical
@@ -184,8 +220,7 @@ final class CatalogPostSheet: UIViewController {
         pin.axis = .vertical
         pin.spacing = 4
         let go = CatalogAction(self.ru ? "Открыть в ленте" : "Open in feed", color: .white) { [weak self] in
-            guard let self else { return }
-            self.dismiss(animated: true, completion: self.open)
+            self?.finish(toFeed: true)
         }
         go.layer.cornerRadius = 25
         go.backgroundColor = palette.itemAccentColor
@@ -200,11 +235,11 @@ final class CatalogPostSheet: UIViewController {
         }
         for item in [heading,close,scroll,pin] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
-            self.view.addSubview(item)
+            self.panel.addSubview(item)
         }
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        let safe = self.view.safeAreaLayoutGuide
+        let safe = self.panel.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             heading.topAnchor.constraint(equalTo: safe.topAnchor, constant: 20),
             heading.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 58),
@@ -234,12 +269,15 @@ final class CatalogPostSheet: UIViewController {
             frame.layer.cornerRadius = 18
             media.isUserInteractionEnabled = false
             media.translatesAutoresizingMaskIntoConstraints = false
+            self.artwork = media
+            media.layer.cornerRadius = 18
+            media.clipsToBounds = true
             frame.addSubview(media)
             NSLayoutConstraint.activate([media.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
                 media.trailingAnchor.constraint(equalTo: frame.trailingAnchor), media.topAnchor.constraint(equalTo: frame.topAnchor),
                 media.bottomAnchor.constraint(equalTo: frame.bottomAnchor)])
             if let play = self.play {
-                let button = CatalogAction("▶", color: .white) { [weak self] in self?.dismiss(animated: true, completion: play) }
+                let button = CatalogAction("▶", color: .white) { [weak self] in self?.finish(completion: play) }
                 button.accessibilityLabel = self.ru ? "Смотреть видео" : "Play video"
                 button.titleLabel?.font = .systemFont(ofSize: 23)
                 button.layer.cornerRadius = 26
@@ -258,10 +296,14 @@ final class CatalogPostSheet: UIViewController {
                 stamp.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -7),stamp.heightAnchor.constraint(equalToConstant: 18),
                 stamp.widthAnchor.constraint(greaterThanOrEqualToConstant: 37)])
         }
-        stack.addArrangedSubview(label(self.post.headline, 24, .bold, palette.itemPrimaryTextColor))
+        stack.addArrangedSubview(label(self.post.headline, 25, .bold, palette.itemPrimaryTextColor))
         let text = self.post.body.flatMap { $0.isEmpty ? nil : $0 } ?? self.post.subtitle
         if text != self.post.headline {
-            stack.addArrangedSubview(label(text, 16, .regular, palette.itemPrimaryTextColor))
+            let body = label(text, 16.5, .regular, palette.itemPrimaryTextColor)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineSpacing = 3
+            body.attributedText = NSAttributedString(string: text, attributes: [.paragraphStyle: paragraph])
+            stack.addArrangedSubview(body)
         }
         if let code = self.post.code {
             let text = [self.post.author, self.ru ? "Исходный код ↗" : "Source code ↗"].compactMap { $0 }.joined(separator: "  ·  ")
@@ -283,17 +325,103 @@ final class CatalogPostSheet: UIViewController {
         channel.textAlignment = .right
         stack.addArrangedSubview(UIStackView(arrangedSubviews: [metrics, channel]))
     }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !self.appeared else { return }
+        self.appeared = true
+        self.view.layoutIfNeeded()
+        UIView.animate(withDuration: CatalogMotion.enabled ? 0.35 : 0) {
+            self.dim.alpha = 1
+            if !UIAccessibility.isReduceTransparencyEnabled { self.blur.effect = UIBlurEffect(style: .light) }
+        }
+        if let source = self.origin, source.window != nil {
+            CatalogMotion.reveal(self.panel, from: source.convert(source.bounds, to: self.panel), duration: 0.86)
+            if let artwork = self.artwork {
+                CatalogMotion.travel(from: source, to: artwork, in: self.view, duration: 0.88)
+            }
+        } else {
+            CatalogMotion.appear(self.panel, dy: 38)
+        }
+        for element in self.panel.subviews where element !== self.scroll {
+            CatalogMotion.fadeIn(element, delay: 0.23)
+        }
+        if let stack = self.scroll.subviews.first(where: { $0 is UIStackView }) as? UIStackView {
+            var delay = 0.18
+            for child in stack.arrangedSubviews where child !== self.artwork?.superview {
+                CatalogMotion.appear(child, delay: delay, dy: 13, scale: 1, duration: 0.5)
+                delay += 0.035
+            }
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer, !self.closing else { return false }
+        let v = pan.velocity(in: self.view)
+        return v.y > abs(v.x) && (pan.location(in: self.panel).y < self.scroll.frame.minY || self.scroll.contentOffset.y <= 0)
+    }
+
+    @objc private func pull(_ pan: UIPanGestureRecognizer) {
+        let y = max(0,pan.translation(in: self.view).y)
+        switch pan.state {
+        case .changed:
+            self.panel.transform = CGAffineTransform(translationX: 0, y: y)
+            self.dim.alpha = max(0,1-y/max(1,self.panel.bounds.height))
+        case .ended where y > self.panel.bounds.height*0.2 || pan.velocity(in: self.view).y > 760:
+            self.closeSheet()
+        case .cancelled, .failed, .ended:
+            UIView.animate(withDuration: CatalogMotion.enabled ? 0.32 : 0, delay: 0,
+                           usingSpringWithDamping: 0.9, initialSpringVelocity: 0, options: [.beginFromCurrentState], animations: {
+                self.panel.transform = .identity
+                self.dim.alpha = 1
+            }, completion: nil)
+        default: break
+        }
+    }
+
+    override func accessibilityPerformEscape() -> Bool { self.closeSheet(); return true }
+
+    @objc private func closeSheet() { self.finish() }
+
+    private func finish(toFeed: Bool = false, completion: (() -> Void)? = nil) {
+        guard !self.closing else { return }
+        self.closing = true
+        self.view.isUserInteractionEnabled = false
+        let target = toFeed ? self.open?() : self.origin
+        let duration = CatalogMotion.enabled ? (toFeed ? 0.77 : 0.49) : 0.0
+        let match = target?.window != nil && self.artwork != nil && duration > 0
+        if match, let artwork = self.artwork, let target {
+            CatalogMotion.travel(from: artwork, to: target, in: self.view, duration: duration)
+            artwork.superview?.isHidden = true
+        }
+        UIView.animate(withDuration: duration * 0.62, delay: 0, options: [.beginFromCurrentState,.curveEaseOut], animations: {
+            self.dim.alpha = 0
+            self.blur.effect = nil
+            self.panel.alpha = 0
+            self.panel.transform = match ? CGAffineTransform(scaleX: 0.96, y: 0.96) : CGAffineTransform(translationX: 0, y: 80)
+        }, completion: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now()+duration*0.94) { [weak self] in
+            guard let self, self.presentingViewController != nil else { return }
+            self.dismiss(animated: false, completion: completion)
+        }
+    }
 }
 
 final class CatalogRecentController: CatalogForm {
     private let number = UITextField()
+    private let backdrop = UIVisualEffectView(effect: nil)
     init(session: CatalogAdminSession) { super.init(session: session, title: session.t("Свежие", "Recent")) }
     required init?(coder: NSCoder) { return nil }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.stack.spacing = 7
+        self.stack.spacing = 8
+        self.view.backgroundColor = self.session.theme.list.itemModalBlocksBackgroundColor.withAlphaComponent(1)
         if self.navigationController == nil {
+            let paper = UIView(frame: self.view.bounds)
+            paper.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+            paper.backgroundColor = self.view.backgroundColor
+            self.view.insertSubview(paper, at: 0)
             let title = self.formLabel(self.t("Свежие", "Recent"), size: 19, bold: true)
             title.textAlignment = .center
             let close = CatalogAction("×", color: self.secondary) { [weak self] in self?.dismiss(animated: true) }
@@ -308,7 +436,7 @@ final class CatalogRecentController: CatalogForm {
         }
         let info = self.formLabel(self.t("Здесь появятся последние посты из ленты, даже если вы не выбрали для них раздел.", "The latest posts appear here even if you don't choose a section."), size: 15)
         info.textAlignment = .center
-        info.textColor = self.secondary
+        info.textColor = self.ink.withAlphaComponent(0.78)
         let less = CatalogAction("−", color: self.tone) { [weak self] in self?.step(-1) }
         let more = CatalogAction("+", color: self.tone) { [weak self] in self?.step(1) }
         for button in [less, more] {
@@ -325,7 +453,7 @@ final class CatalogRecentController: CatalogForm {
         self.number.clearButtonMode = .never
         self.number.keyboardType = .numberPad
         self.number.textAlignment = .center
-        self.number.font = .monospacedDigitSystemFont(ofSize: 24, weight: .semibold)
+        self.number.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
         let counter = UIStackView(arrangedSubviews: [less, self.number, more])
         counter.alignment = .center
         let reset = CatalogAction(self.t("По умолчанию - 10 постов", "Reset to 10 posts"), color: self.tone) { [weak self] in self?.number.text = "10" }
@@ -355,9 +483,34 @@ final class CatalogRecentController: CatalogForm {
                 self.session.save(board) { [weak self] saved in
                     guard let self, saved else { return }
                     let parent = self.session.navigation?.topViewController as? CatalogStructureController
-                    self.dismiss(animated: true) { parent?.refresh() }
+                    self.dismiss(animated: true) { parent?.refreshRecent() }
                 }
             }
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard self.navigationController == nil, !UIAccessibility.isReduceTransparencyEnabled,
+              let root = self.presentingViewController?.view else { return }
+        self.backdrop.frame = root.bounds
+        self.backdrop.isUserInteractionEnabled = false
+        self.backdrop.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        root.addSubview(self.backdrop)
+        UIView.animate(withDuration: CatalogMotion.enabled ? 0.32 : 0) { self.backdrop.effect = UIBlurEffect(style: .light) }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        let remove = { self.backdrop.effect = nil }
+        if let coordinator = self.transitionCoordinator {
+            coordinator.animate(alongsideTransition: { _ in remove() }, completion: { context in
+                if context.isCancelled && !UIAccessibility.isReduceTransparencyEnabled {
+                    self.backdrop.effect = UIBlurEffect(style: .light)
+                } else { self.backdrop.removeFromSuperview() }
+            })
+        } else {
+            self.backdrop.removeFromSuperview()
         }
     }
 
@@ -367,7 +520,8 @@ final class CatalogRecentController: CatalogForm {
             let roll = CATransition()
             roll.type = .push
             roll.subtype = delta == 1 ? .fromTop : .fromBottom
-            roll.duration = 0.22
+            roll.duration = 0.29
+            roll.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.86, 0.26, 1)
             self.number.layer.add(roll, forKey: "step")
         }
         self.number.text = String(max(1, min(Int(Int32.max), value + delta)))

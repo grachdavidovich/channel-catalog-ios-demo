@@ -4,6 +4,8 @@
     classes = {};
     objectVersion = 56;
     objects = {
+        CA7A10D000000000000000D1 /* ChannelCatalogMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D0000000000000006D; };
+        CA7A10D0000000000000006D /* ChannelCatalogMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelCatalogMotion.swift; sourceTree = "<group>"; };
         CA7A10D000000000000000C8 /* ChannelCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000064; };
         CA7A10D000000000000000C9 /* ChannelCatalogBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000065; };
         CA7A10D000000000000000CA /* ChannelCatalogAdmin.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA7A10D00000000000000066; };
@@ -63,6 +65,7 @@
                 CA7A10D00000000000000068 /* ChannelCatalogArchive.swift */,
                 CA7A10D00000000000000069 /* ChannelCatalogForms.swift */,
                 CA7A10D0000000000000006A /* ChannelCatalogCompose.swift */,
+                CA7A10D0000000000000006D /* ChannelCatalogMotion.swift */,
             );
             name = "Shared UI";
             path = "submodules/TelegramUI/Sources";
@@ -117,6 +120,7 @@
                 CA7A10D000000000000000CC /* ChannelCatalogArchive.swift in Sources */,
                 CA7A10D000000000000000CD /* ChannelCatalogForms.swift in Sources */,
                 CA7A10D000000000000000CE /* ChannelCatalogCompose.swift in Sources */,
+                CA7A10D000000000000000D1 /* ChannelCatalogMotion.swift in Sources */,
                 CA7A10D000000000000000CF /* CatalogDemo.swift in Sources */,
                 CA7A10D000000000000000D0 /* Designers.swift in Sources */,
             );

@@ -9,82 +9,77 @@ final class CatalogUITests: XCTestCase {
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
         }
-        func shot(_ name: String) {
-            let item = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            item.name = name
-            item.lifetime = .keepAlways
-            self.add(item)
-            print("CATQA screen",name)
-        }
-        func login() -> Bool {
-            app.launch()
-            let pencil = app.buttons["Редактировать каталог"]
-            guard pencil.waitForExistence(timeout: 12) else { shot("launch"); return false }
-            pencil.tap()
-            return app.cells.element(boundBy: 2).waitForExistence(timeout: 5)
-        }
-        func order() -> [String] {
-            (0..<3).map { app.cells.element(boundBy: $0).label }
-        }
-        func move(_ from: Int, _ to: Int) {
-            let a = app.cells.element(boundBy: from).frame
-            let b = app.cells.element(boundBy: to).frame
-            let target = from > to ? b.minY+17 : b.maxY-17
-            print("CATQA center \(a.midX),\(a.midY) -> \(b.midX),\(target), row \(a)")
-            at(a.midX,a.midY).press(forDuration: 0.85, thenDragTo: at(b.midX,target), withVelocity: .slow, thenHoldForDuration: 0.45)
-        }
-        guard login() else { XCTFail("No editor"); return }
-        let start = order()
-        print("CATQA start",start)
-        shot("01-admin")
-        move(2,1)
-        let changed = order()
-        print("CATQA moved",changed)
-        shot("02-drag")
-        app.terminate()
-        guard login() else { XCTFail("No editor after restart"); return }
-        let restored = order()
-        print("CATQA restart",restored)
-        shot("03-restart")
-        if restored[1] == "Свежие" { move(1,2) }
-        let end = order()
-        print("CATQA restored",end)
-        let recent = app.cells.element(boundBy: end[1] == "Свежие" ? 1 : 2).frame
-        at(recent.midX, recent.midY).tap()
-        if app.buttons["Сохранить"].waitForExistence(timeout: 3) {
-            shot("04-recent")
-            at(188,255).tap()
-        } else { shot("04-editor") }
+        func mark(_ phase: String) { print("CATQA \(Date().timeIntervalSince1970) \(phase)") }
+        let pencil = app.buttons["Редактировать каталог"]
         let publish = app.buttons["Опубликовать каталог"]
-        if publish.isHittable { publish.tap() }
-        else { app.terminate(); app.launch() }
         let chats = app.buttons["Чаты"]
-        if chats.waitForExistence(timeout: 5) {
-            print("CATQA role",app.buttons.firstMatch.label)
-            shot("05-home")
-            at(339,261).press(forDuration: 0.32, thenDragTo: at(40,261), withVelocity: .slow, thenHoldForDuration: 0.15)
-            _ = app.buttons["Голосовые в текст"].isHittable
-            shot("06-carousel")
-            if chats.isHittable { chats.tap() }
-            let back = app.buttons["Вернуться в каталог"]
-            if back.waitForExistence(timeout: 3) {
-                shot("07-grid")
-                at(360,192).tap()
-                shot("08-list")
-                at(309,192).tap()
-                at(100,300).tap()
-                let open = app.buttons["Открыть в ленте"]
-                if open.waitForExistence(timeout: 2) {
-                    shot("09-post")
-                    open.tap()
-                }
-                _ = app.cells.firstMatch.waitForExistence(timeout: 3)
-                shot("10-feed")
-            } else { shot("07-other") }
-        } else { shot("05-other") }
-        XCTAssertEqual(start, ["Карусель","Разделы","Свежие"])
-        XCTAssertEqual(changed, ["Карусель","Свежие","Разделы"])
-        XCTAssertEqual(restored, changed)
-        XCTAssertEqual(end, start)
+        let cells = app.cells
+        app.launch()
+        guard pencil.waitForExistence(timeout: 12) else { XCTFail("No editor"); return }
+        pencil.tap()
+        guard publish.waitForExistence(timeout: 5) else { XCTFail("No publish"); return }
+        publish.tap()
+        guard chats.waitForExistence(timeout: 6) else { XCTFail("No catalog"); return }
+        at(89,140).tap()
+        mark("reader-feed")
+        at(210,266).press(forDuration: 0.14, thenDragTo: at(210,662), withVelocity: XCUIGestureVelocity(rawValue: 405), thenHoldForDuration: 0.09)
+        mark("reader-home")
+        at(291,140).tap()
+        mark("reader-banner")
+        at(330,260).press(forDuration: 0.17, thenDragTo: at(42,264), withVelocity: XCUIGestureVelocity(rawValue: 485), thenHoldForDuration: 0.04)
+        mark("reader-chats")
+        if chats.isHittable { chats.tap() } else { at(53,490).tap() }
+        mark("reader-list")
+        at(360,192).tap()
+        mark("reader-grid")
+        at(309,192).tap()
+        mark("reader-card")
+        at(100,300).tap()
+        let open = app.buttons["Открыть в ленте"]
+        let opened = open.waitForExistence(timeout: 4)
+        if opened {
+            mark("reader-original")
+            open.tap()
+            _ = cells.firstMatch.waitForExistence(timeout: 4)
+            mark("reader-return")
+            at(33,90).tap()
+        }
+        Thread.sleep(forTimeInterval: 1.3)
+        mark("reader-end")
+        app.terminate()
+        app.launch()
+        guard pencil.waitForExistence(timeout: 12) else { XCTFail("No editor"); return }
+        mark("admin-enter")
+        pencil.tap()
+        guard cells.element(boundBy: 2).waitForExistence(timeout: 5) else { XCTFail("No blocks"); return }
+        let a = cells.element(boundBy: 2).frame
+        let b = cells.element(boundBy: 1).frame
+        mark("admin-drag")
+        at(a.midX,a.midY).press(forDuration: 0.57, thenDragTo: at(b.midX,b.minY+17), withVelocity: XCUIGestureVelocity(rawValue: 180), thenHoldForDuration: 0.16)
+        let after = cells.element(boundBy: 1).label
+        let row = cells.element(boundBy: after == "Свежие" ? 1 : 2).frame
+        mark("admin-sheet \(after)")
+        at(row.midX,row.midY).tap()
+        let plus = app.buttons["На один больше"]
+        let sheet = plus.waitForExistence(timeout: 4)
+        if sheet {
+            mark("admin-plus1")
+            plus.tap()
+            mark("admin-plus2")
+            plus.tap()
+            mark("admin-save")
+            app.buttons["Сохранить"].tap()
+        }
+        if publish.isHittable {
+            mark("admin-publish")
+            publish.tap()
+        }
+        _ = chats.waitForExistence(timeout: 5)
+        Thread.sleep(forTimeInterval: 2.0)
+        mark("admin-end")
+        XCTAssertTrue(opened)
+        XCTAssertTrue(sheet)
+        XCTAssertEqual(after,"Свежие")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "12 постов")).firstMatch.exists)
     }
 }

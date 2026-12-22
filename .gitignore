@@ -1,4 +1,5 @@
-# The private simulator repository shares a directory with the full client patch.
+# Keep the local Telegram checkout out of the standalone target.
+# The portable patch lives in Integration/.
 /ChannelCatalog.patch
 /submodules/TelegramCore/
 /submodules/TelegramUI/Sources/ChatController*.swift

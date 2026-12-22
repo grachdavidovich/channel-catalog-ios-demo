@@ -1,0 +1,5 @@
+# The patch contains Git binary hunks and must survive Windows checkouts byte for byte.
+/Integration/ChannelCatalog.patch -text
+*.mp4 binary
+*.png binary
+*.jpg binary
